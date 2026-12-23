@@ -1,6 +1,6 @@
 """Builds a tire warehouse and renders it for the Michelin scene. Plain tires, no brand marks.
 
-    blender -b -P blender/render_warehouse.py -- OUT_DIR SHAPE WHAT [scale] [samples]
+    blender -b -P blender/render_warehouse.py -- OUT_DIR SHAPE WHAT [scale] [samples] [camera height]
 
 SHAPE is wide or tall. WHAT is one of:
     base         the warehouse with every lamp off
@@ -33,6 +33,7 @@ SHAPE = args[1] if len(args) > 1 else "wide"
 WHAT = args[2] if len(args) > 2 else "base"
 SCALE = float(args[3]) if len(args) > 3 else 1.0
 SAMPLES = int(args[4]) if len(args) > 4 else 192
+HEIGHT = float(args[5]) if len(args) > 5 else 11.2
 
 FIRST_BAY, BAYS = -3, 45                      # a few bays sit beside and behind the camera
 BAY_W, DEPTH = 2.75, 1.05
@@ -446,10 +447,12 @@ def set_lamps(M, lamp, on):
 
 def camera():
     cam = bpy.data.objects.new("Camera", bpy.data.cameras.new("Camera"))
+    # The lower the camera, the more level it looks, so the ceiling stays in view
+    aim = HEIGHT - max(2.3, 6.3 - (11.2 - HEIGHT) * 1.05)
     if SHAPE == "wide":
-        eye, look, fov = Vector((0, -3.2, 11.2)), Vector((0, 20, 4.9)), 68
+        eye, look, fov = Vector((0, -3.2, HEIGHT)), Vector((0, 20, aim)), 68
     else:
-        eye, look, fov = Vector((0, -5.5, 11.2)), Vector((0, 20, 5.6)), 42
+        eye, look, fov = Vector((0, -5.5, HEIGHT)), Vector((0, 20, aim + 0.7)), 42
     cam.data.sensor_fit, cam.data.angle = "HORIZONTAL", math.radians(fov)
     cam.matrix_world = Matrix.Translation(eye) @ (look - eye).to_track_quat("-Z", "Y").to_matrix().to_4x4()
     cam.data.clip_end = 400
