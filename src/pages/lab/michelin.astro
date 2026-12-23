@@ -24,7 +24,7 @@ import photo from '../../assets/michelin.jpg'
           <figure class="bars">
             <figcaption>Time to test a minor release</figcaption>
             <div class="bar"><span style="--of:1"></span><b>150 min</b></div>
-            <div class="bar now"><span style="--of:calc(3.5 / 150)"></span><b>3.5 min</b></div>
+            <div class="bar"><span style="--of:calc(3.5 / 150)"></span><b>3.5 min</b></div>
           </figure>
           <p>I also worked on the pipeline that sends parcel data. Using Kafka and Java microservices, I cut the number of steps it takes by 75%.</p>
         </div>
@@ -36,7 +36,6 @@ import photo from '../../assets/michelin.jpg'
 
       <div class="cover" id="cover" aria-hidden="true">
         <canvas id="scene"></canvas>
-        <div class="over"><p class="counter"><span id="how">Testing a release by hand</span><strong><span id="minutes">150</span> min</strong></p></div>
       </div>
     </section>
   </main>
@@ -45,7 +44,7 @@ import photo from '../../assets/michelin.jpg'
     <button id="play" type="button">Pause</button>
     <button id="replay" type="button">Replay</button>
     <label class="time"><span id="clock">0.00s</span>
-      <input id="scrub" type="range" min="0" max="6.7" step="0.01" value="0" aria-label="Time" />
+      <input id="scrub" type="range" min="0" max="6.2" step="0.01" value="0" aria-label="Time" />
     </label>
     <label>Speed
       <select id="speed"><option value="0.25">0.25x</option><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="1.5">1.5x</option></select>
@@ -55,7 +54,7 @@ import photo from '../../assets/michelin.jpg'
 </html>
 
 <style is:global>
-  :root { --plate: #23282c; --page: #f4f1e8; --ink: #14181b; --soft: #4d565c; --go: #0f7a3d; }
+  :root { --plate: #0c1014; --page: #f4f1e8; --ink: #14181b; --soft: #4d565c; }
   * { box-sizing: border-box; margin: 0; min-width: 0; }
   body { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100vh; height: 100svh; background: var(--page); color: var(--ink);
     font: 400 18px/1.55 'Helvetica Neue', Arial, sans-serif; }
@@ -72,7 +71,6 @@ import photo from '../../assets/michelin.jpg'
   .bar { display: flex; align-items: center; gap: 12px; height: 34px; }
   .bar span { flex: none; width: calc((100% - 96px) * var(--of)); height: 100%; background: var(--ink); }
   .bar b { flex: none; font-variant-numeric: tabular-nums; }
-  .bar.now span { background: var(--go); }
   .photo img { display: block; width: 100%; height: auto; aspect-ratio: 5 / 4; object-fit: cover; object-position: 50% 62%; }
   .photo figcaption { margin-top: 10px; font-size: 15px; color: var(--soft); }
   @media (min-width: 900px) { article { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
@@ -84,11 +82,6 @@ import photo from '../../assets/michelin.jpg'
   .done .cover { visibility: hidden; }
   #scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity .35s; }
   .ready #scene { opacity: 1; }
-  /* The tire rolls over the counter too. */
-  .over { position: absolute; inset: 0; clip-path: inset(0 0 0 calc(var(--front, 0) * 100%)); }
-  .counter { position: absolute; left: 0; right: 0; bottom: 9%; display: grid; gap: 4px; text-align: center; color: #fff; font-size: clamp(16px, 1.5vw, 22px); line-height: 1.3; text-shadow: 0 1px 14px #000a; }
-  .counter strong { font-size: clamp(54px, 6.2vw, 104px); line-height: 1; font-weight: 800; letter-spacing: -.04em; font-variant-numeric: tabular-nums; white-space: nowrap; }
-
   :focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
   .lab { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 8px 16px; background: #14181b; color: #fff; font-size: 14px; }
   .lab button, .lab select { font: inherit; min-height: 36px; padding: 0 12px; border: 0; border-radius: 4px; background: #fff; color: #14181b; }
@@ -99,10 +92,14 @@ import photo from '../../assets/michelin.jpg'
 
 <script>
   import treadUrl from '../../scripts/scene/michelin.glb?url'
-  import wideUrl from '../../scripts/scene/warehouse/wide.webp?url'
-  import wideLightsUrl from '../../scripts/scene/warehouse/wide_lights.webp?url'
-  import tallUrl from '../../scripts/scene/warehouse/tall.webp?url'
-  import tallLightsUrl from '../../scripts/scene/warehouse/tall_lights.webp?url'
+  import wideDark from '../../scripts/scene/warehouse/wide_dark.webp?url'
+  import wideFull from '../../scripts/scene/warehouse/wide_full.webp?url'
+  import wideTicks from '../../scripts/scene/warehouse/wide_ticks.webp?url'
+  import wideLights from '../../scripts/scene/warehouse/wide_lights.webp?url'
+  import tallDark from '../../scripts/scene/warehouse/tall_dark.webp?url'
+  import tallFull from '../../scripts/scene/warehouse/tall_full.webp?url'
+  import tallTicks from '../../scripts/scene/warehouse/tall_ticks.webp?url'
+  import tallLights from '../../scripts/scene/warehouse/tall_lights.webp?url'
   import { createPlayer } from '../../scripts/player.ts'
 
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -111,18 +108,15 @@ import photo from '../../assets/michelin.jpg'
 
   const files = {
     tread: treadUrl,
-    wide: { picture: wideUrl, lights: wideLightsUrl },
-    tall: { picture: tallUrl, lights: tallLightsUrl },
+    wide: { dark: wideDark, full: wideFull, ticks: wideTicks, lights: wideLights },
+    tall: { dark: tallDark, full: tallFull, ticks: tallTicks, lights: tallLights },
   }
 
   async function start() {
     const { createMichelin } = await import('../../scripts/scene/michelin.ts')
-    const scene = await createMichelin(canvas, files, ({ minutes, automated, uncovered, front }) => {
-      $('minutes').textContent = minutes > 10 ? String(Math.round(minutes)) : minutes.toFixed(1)
-      $('how').textContent = automated ? 'Testing it automatically' : 'Testing a release by hand'
-      stage.classList.toggle('done', uncovered >= 1)
-      stage.style.setProperty('--uncovered', String(uncovered))
-      stage.style.setProperty('--front', String(front))
+    const scene = await createMichelin(canvas, files, (amount) => {
+      stage.classList.toggle('done', amount >= 1)
+      stage.style.setProperty('--uncovered', String(amount))
     })
     const player = createPlayer(scene, stage, 'michelin')
     stage.classList.replace('waiting', 'ready')

@@ -1,8 +1,8 @@
-// The Michelin scene. A tire warehouse gets checked one bay at a time, then all at once.
-// Then a giant tire rolls across the screen and uncovers the page behind it.
+// The Michelin scene. The lamps in a dark tire warehouse come on bay by bay as each one is
+// checked. Then a giant tire rolls across the screen and uncovers the page behind it.
 //
-// The warehouse is a Blender render (see blender/render_warehouse.py). The light from each pair
-// of bays is rendered separately, so the page can switch any of them on. The giant tire is live 3D.
+// The warehouse is a Blender render (see blender/render_warehouse.py). The light from each group
+// of lamps is rendered separately, so the page can switch any of them on. The giant tire is live 3D.
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
@@ -10,33 +10,27 @@ import { createView } from './stage.ts'
 
 // Sizes from blender/build_michelin.py
 const ROLL_R = 18, PITCHES = 36, TREAD_W = 12, TREAD_DEPTH = 0.9
-const BAYS = 10
 
-/** The story, in seconds */
-const BY_HAND = { from: 0.45, each: 0.6, bays: 4, clear: 2.8 }
-const ALL = { from: 3.15, each: 0.1, to: 4.3 }
-const ROLL = { from: 4.95, to: 6.65 }
-const DURATION = 6.7
-const SLOW = 150, FAST = 3.5
+/** When each group of lamps comes on, in seconds, in the order of GROUPS in render_warehouse.py */
+const ON = [
+  0.35, 0.95, 1.55, 2.15, // the first bays, one at a time
+  2.9, 2.98, 3.06, 3.14, 3.24, 3.36, 3.5, // the rest of the main aisle, front to back
+  2.94, 3.06, 3.18, 3.32, 3.48, // the side aisles, front to back
+]
+const FADE = 0.28
+/** from blender/pack_warehouse.py */
+const LIFT = '2.6'
+const ROLL = { from: 4.45, to: 6.15 }
+const DURATION = 6.2
 
 const clamp = (v: number) => Math.min(1, Math.max(0, v))
 const smooth = (v: number) => { v = clamp(v); return v * v * (3 - 2 * v) }
-/** A light coming on: a quick stutter, then steady. */
-const flicker = (s: number) => (s < 0 ? 0 : s < 0.05 ? 0.7 : s < 0.1 ? 0.15 : 0.55 + 0.45 * smooth((s - 0.1) / 0.18))
-
-export interface MichelinState {
-  /** minutes to show on the counter */
-  minutes: number
-  automated: boolean
-  /** how much of the page is uncovered, 0 to 1 from the left */
-  uncovered: number
-  /** the tire's leading edge, 0 to 1 from the left */
-  front: number
-}
 
 export interface Warehouse {
-  /** the unlit picture, and the sheet of lights */
-  picture: string
+  /** every lamp off, every lamp on, where the painted checks are, and the sheet showing the light from each group */
+  dark: string
+  full: string
+  ticks: string
   lights: string
 }
 export interface MichelinFiles {
@@ -46,9 +40,10 @@ export interface MichelinFiles {
 }
 
 /** How each shape's picture is laid out: proportions, and columns in its sheet of lights */
-const SHAPES = { wide: { aspect: 16 / 9, columns: 2 }, tall: { aspect: 9 / 16, columns: 5 } }
+const SHAPES = { wide: { aspect: 16 / 9, columns: 4 }, tall: { aspect: 9 / 16, columns: 8 } }
 
-export async function createMichelin(canvas: HTMLCanvasElement, files: MichelinFiles, tell: (s: MichelinState) => void) {
+/** `uncover` is told how much of the page is showing, 0 to 1 from the left. */
+export async function createMichelin(canvas: HTMLCanvasElement, files: MichelinFiles, uncover: (amount: number) => void) {
   const view = createView(canvas)
   const { renderer, scene, camera, key } = view
   renderer.autoClear = false
@@ -64,13 +59,15 @@ export async function createMichelin(canvas: HTMLCanvasElement, files: MichelinF
     return t
   }
   const uniforms = {
-    picture: { value: null as THREE.Texture | null },
+    dark: { value: null as THREE.Texture | null },
+    full: { value: null as THREE.Texture | null },
+    ticks: { value: null as THREE.Texture | null },
     lights: { value: null as THREE.Texture | null },
-    columns: { value: 2 },
+    columns: { value: 4 },
     cover: { value: new THREE.Vector2(1, 1) },
     zoom: { value: 1 },
     front: { value: -1 },
-    on: { value: Array.from({ length: BAYS }, () => new THREE.Vector2()) },
+    on: { value: ON.map(() => 0) },
   }
   const room = new THREE.Scene()
   const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
@@ -81,31 +78,41 @@ export async function createMichelin(canvas: HTMLCanvasElement, files: MichelinF
     vertexShader: 'varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: `
       varying vec2 at;
-      uniform sampler2D picture, lights;
+      uniform sampler2D dark, full, ticks, lights;
       uniform vec2 cover;
       uniform float columns, zoom, front;
-      uniform vec2 on[${BAYS}];
+      uniform float on[${ON.length}];
       void main() {
-        // Fill the screen, creeping toward the far end of the aisle
-        vec2 end = vec2(0.5, 0.68);
-        // On short, wide windows, lose floor rather than the checks along the top
-        vec2 p = vec2((at.x - 0.5) * cover.x + 0.5, at.y * cover.y + (1.0 - cover.y) * 0.94);
+        // Fill the screen, creeping toward the far end of the aisle.
+        // On short, wide windows, lose floor rather than ceiling.
+        vec2 end = vec2(0.5, 0.8);
+        vec2 p = vec2((at.x - 0.5) * cover.x + 0.5, at.y * cover.y + (1.0 - cover.y) * 0.7);
         p = (p - end) / zoom + end;
-        vec3 color = texture2D(picture, p).rgb;
-        vec3 spill = vec3(0.0);
-        float right = smoothstep(0.46, 0.54, p.x);
-        float rows = ${BAYS}.0 / columns;
-        for (int i = 0; i < ${BAYS}; i++) {
-          float strength = mix(on[i].x, on[i].y, right);
+        vec3 off = texture2D(dark, p).rgb;
+        vec3 all = texture2D(full, p).rgb;
+        float rows = ${ON.length}.0 / columns;
+        vec3 lit = vec3(0.0), total = vec3(0.002);
+        for (int i = 0; i < ${ON.length}; i++) {
           float n = float(i);
           vec2 cell = vec2(mod(n, columns), rows - 1.0 - floor(n / columns));
-          spill += strength * texture2D(lights, (cell + clamp(p, 0.002, 0.998)) / vec2(columns, rows)).rgb;
+          vec3 light = texture2D(lights, (cell + clamp(p, 0.002, 0.998)) / vec2(columns, rows)).rgb;
+          lit += on[i] * light;
+          total += light;
         }
-        color += spill * vec3(0.62, 0.8, 0.42);
-        // Keep the floor dark enough to read white text on
-        color *= mix(0.34, 1.0, smoothstep(0.0, 0.42, at.y));
+        // The light sheets are small, so they only say what share of the light is on.
+        // The sharp detail comes from the full picture.
+        vec3 share = clamp(lit / total, 0.0, 1.0);
+        // A sign stays blank until its own lamp is on, whatever light spills over from the others
+        float own = smoothstep(0.35, 0.8, share.g);
+        vec3 gain = share * mix(1.0, mix(0.17, 1.0, own), texture2D(ticks, p).g);
+        // The dark picture is stored brighter than it was rendered. That suits the start, where
+        // the shelves should just be visible, and fades back to the real level as lamps come on.
+        vec3 real = off / ${LIFT};
+        vec3 color = mix(off, real, share.g) + max(all - real, 0.0) * gain;
         // Shade ahead of the tire
         color *= mix(0.25, 1.0, smoothstep(0.0, 0.22, at.x - front));
+        // Film-like response, so bright lamps roll off softly
+        color = clamp(color * (2.51 * color + 0.03) / (color * (2.43 * color + 0.59) + 0.14), 0.0, 1.0);
         gl_FragColor = vec4(color, 1.0);
         #include <colorspace_fragment>
       }`,
@@ -117,10 +124,12 @@ export async function createMichelin(canvas: HTMLCanvasElement, files: MichelinF
   async function choose(next: keyof typeof SHAPES) {
     if (shape === next) return
     shape = next
-    if (!loaded.has(next)) loaded.set(next, Promise.all([picture(files[next].picture), picture(files[next].lights)]))
-    const [base, lights] = await loaded.get(next)!
+    if (!loaded.has(next)) loaded.set(next, Promise.all([files[next].dark, files[next].full, files[next].ticks, files[next].lights].map(picture)))
+    const [dark, full, ticks, lights] = await loaded.get(next)!
     if (shape !== next) return // the window changed shape again while loading
-    uniforms.picture.value = base
+    uniforms.dark.value = dark
+    uniforms.full.value = full
+    uniforms.ticks.value = ticks
     uniforms.lights.value = lights
     uniforms.columns.value = SHAPES[next].columns
     frame()
@@ -148,14 +157,7 @@ export async function createMichelin(canvas: HTMLCanvasElement, files: MichelinF
   let half = 46
 
   function pose() {
-    uniforms.on.value.forEach((side, i) => {
-      const lit = (n: number) => {
-        // By hand: near left, near right, next left, and so on. Then every bay, front to back.
-        const manual = n < BY_HAND.bays ? flicker(time - BY_HAND.from - n * BY_HAND.each) * (1 - smooth((time - BY_HAND.clear) / 0.2)) : 0
-        return Math.max(manual, flicker(time - ALL.from - i * ALL.each))
-      }
-      side.set(lit(i * 2), lit(i * 2 + 1))
-    })
+    ON.forEach((from, i) => { uniforms.on.value[i] = smooth((time - from) / FADE) })
     uniforms.zoom.value = 1.02 + 0.07 * smooth(time / DURATION)
 
     // The tire rolls along the screen, not the floor: the tread facing us stays put as it passes.
@@ -171,18 +173,13 @@ export async function createMichelin(canvas: HTMLCanvasElement, files: MichelinF
     const middle = Math.atan2(x, h - ROLL_R), away = Math.hypot(x, h - ROLL_R)
     const edge = (side: number, radius: number) => (h * Math.tan(middle + side * Math.asin(radius / away))) / half / 2 + 0.5
     uniforms.front.value = rolling ? edge(1, ROLL_R) : -1
-    tell({
-      minutes: SLOW * (FAST / SLOW) ** clamp((time - ALL.from) / (ALL.to - ALL.from)),
-      automated: time >= ALL.from - 0.1,
-      uncovered: time >= DURATION ? 1 : rolling ? clamp(edge(-1, ROLL_R - 0.25)) : 0,
-      front: rolling ? clamp(edge(1, ROLL_R)) : 0,
-    })
+    uncover(time >= DURATION ? 1 : rolling ? clamp(edge(-1, ROLL_R - 0.25)) : 0)
   }
 
   function frame() {
     pose()
     // Nothing left to see once the page is uncovered.
-    if (time >= DURATION || !uniforms.picture.value) return
+    if (time >= DURATION || !uniforms.full.value) return
     renderer.clear()
     renderer.render(room, flat)
     if (roller.visible) view.render()

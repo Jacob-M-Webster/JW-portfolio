@@ -38,12 +38,16 @@ nine parts as glTF binary to `src/scripts/scene/opening.glb` with *Selected Obje
 
 ## Michelin
 
-The warehouse is a set of pictures: one unlit, plus one for the light over each pair of bays. Both screen shapes,
-`wide` and `tall`, are rendered separately.
+The warehouse is a set of pictures for each screen shape, `wide` and `tall`: every lamp off, every lamp on, and the
+light from each group of lamps. Run these for `wide`, then again for `tall` with `1` in place of `0.75`:
 
-    blender -b -P blender/render_warehouse.py -- renders wide both 0.75 96
-    blender -b -P blender/render_warehouse.py -- renders tall both 1 80
+    blender -b -P blender/render_warehouse.py -- renders wide base 0.75 64
+    blender -b -P blender/render_warehouse.py -- renders wide lights 0.75 40
+    blender -b -P blender/render_warehouse.py -- renders wide all 0.75 64
+    blender -b -P blender/render_warehouse.py -- renders wide ticks 0.75 16
     python blender/pack_warehouse.py renders
+
+To look around the warehouse in Blender, use `blend` in place of `base`. It saves `renders/warehouse.blend`.
 
 The last two numbers are size and quality. A graphics card is used automatically if there is one. For sharper
 pictures on a fast card, try `1 512` for wide and `1.4 512` for tall.

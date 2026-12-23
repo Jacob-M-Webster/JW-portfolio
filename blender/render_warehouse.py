@@ -1,12 +1,19 @@
 """Builds a tire warehouse and renders it for the Michelin scene. Plain tires, no brand marks.
 
-    blender -b -P blender/render_warehouse.py -- OUT_DIR [wide|tall] [base|lights|both] [scale] [samples]
+    blender -b -P blender/render_warehouse.py -- OUT_DIR SHAPE WHAT [scale] [samples]
 
-Writes OUT_DIR/<shape>_base.png, plus <shape>_light_00.png and so on: the same view lit only by
-the check signs over one pair of bays. The page adds those on top to switch each bay on.
+SHAPE is wide or tall. WHAT is one of:
+    base         the warehouse with every lamp off
+    lights       one picture per group of lamps, each showing only the light from that group
+    all          everything on, as a check on how the groups add up
+    ticks        a mask showing only the painted checks
+    0,1,2        just those groups
+    blend        no picture: saves OUT_DIR/warehouse.blend with everything on, to open in Blender
+
+Pictures are saved without tone mapping so they can be added together. The page does the rest:
 blender/pack_warehouse.py turns them into the files the site loads.
 
-Units are meters. The aisle runs along +Y, away from the camera.
+Units are meters. The main aisle runs along +Y, away from the camera.
 """
 import math
 import os
@@ -27,12 +34,21 @@ WHAT = args[2] if len(args) > 2 else "base"
 SCALE = float(args[3]) if len(args) > 3 else 1.0
 SAMPLES = int(args[4]) if len(args) > 4 else 192
 
-BAYS = 10
-BAY_W, DEPTH, AISLE = 2.75, 1.05, 4.6
+FIRST_BAY, BAYS = -3, 45                      # a few bays sit beside and behind the camera
+BAY_W, DEPTH = 2.75, 1.05
+AISLE, SIDE_AISLE, BACK_GAP = 4.6, 3.4, 0.22
+BLOCKS = 6                                    # double rows of racks on each side
 LEVELS, LEVEL_H, FIRST = 5, 1.42, 0.12
 TOP = FIRST + LEVELS * LEVEL_H
+ROOF, LAMP_Z = 16.0, 14.3
 TIRE_R, TIRE_W = 0.385, 0.232
+BLOCK_W = 2 * DEPTH + BACK_GAP
 rng = random.Random(5)
+
+# Lamps come on in these groups: (main aisle?, first bay, last bay), nearest first
+GROUPS = [(True, 0, 1), (True, 2, 2), (True, 3, 3), (True, 4, 4), (True, 5, 5), (True, 6, 6), (True, 7, 7),
+          (True, 8, 10), (True, 11, 15), (True, 16, 23), (True, 24, 44),
+          (False, 0, 2), (False, 3, 6), (False, 7, 12), (False, 13, 22), (False, 23, 44)]
 
 
 # ---------- materials ----------
@@ -210,125 +226,233 @@ def beam_mesh(mats):
     return finish(p, mats)
 
 
-def check_mesh(name, mats, slot):
-    """A check mark as a bent tube, standing upright and facing the camera."""
-    p = Part(name)
-    pts = [(-0.27, 0.0, 0.02), (-0.09, 0.0, -0.17), (0.28, 0.0, 0.26)]
-    path = []
-    for a, b in zip(pts, pts[1:]):
-        path += [tuple(a[i] + (b[i] - a[i]) * t / 6 for i in range(3)) for t in range(6)]
-    p.tube(path + [pts[-1]], 0.05, slot, n=14)
+def sign_mesh(mats):
+    """A small aisle marker on two short posts."""
+    p = Part("sign")
+    p.box(-0.36, 0.36, -0.02, 0.02, 0.3, 0.82, "board", bevel=0.004)
+    for x in (-0.26, 0.26):
+        p.box(x - 0.015, x + 0.015, -0.012, 0.03, 0, 0.7, "steel")
     return finish(p, mats)
 
 
-# ---------- the room ----------
+def tick_mesh(mats):
+    """The check painted on a sign: a flat shape with square ends, like a stencil."""
+    p = Part("tick")
+    a, b, c, w = Vector((-0.165, 0.575)), Vector((-0.05, 0.46)), Vector((0.165, 0.68)), 0.036
+    d1, d2 = (b - a).normalized(), (c - b).normalized()
+    n1, n2 = Vector((-d1.y, d1.x)), Vector((-d2.y, d2.x))
+    m = (n1 + n2).normalized()
+    m = m / m.dot(n1)
+    pts = [a - n1 * w, b - m * w, c - n2 * w, c + n2 * w, b + m * w, a + n1 * w]
+    p.bm.faces.new([p.bm.verts.new((v.x, -0.0215, v.y)) for v in pts]).material_index = p.slot("paint")
+    return finish(p, mats)
+
+
+def lamp_mesh(mats, on):
+    """A long factory lamp, open underneath."""
+    p = Part("lamp_on" if on else "lamp")
+    p.box(-0.16, 0.16, -0.95, 0.95, 0.03, 0.12, "housing", bevel=0.01)
+    p.box(-0.13, 0.13, -0.92, 0.92, 0.02, 0.031, "glow" if on else "glass")
+    for y in (-0.7, 0.7):
+        p.box(-0.006, 0.006, y - 0.006, y + 0.006, 0.12, ROOF - LAMP_Z - 0.4, "steel")
+    return finish(p, mats)
+
+
+# ---------- the building ----------
+def bay_collection(n, tires, pallet, beam):
+    """One bay of shelving, filled. Local -Y faces the aisle and the bay is centered on x = 0."""
+    col = bpy.data.collections.new(f"bay_{n}")
+
+    def add(me, x, y, z, turn=0.0):
+        ob = bpy.data.objects.new(me.name, me)
+        ob.matrix_world = Matrix.Translation((x, y, z)) @ Matrix.Rotation(turn, 4, "Z")
+        col.objects.link(ob)
+    for lv in range(LEVELS):
+        z = FIRST + lv * LEVEL_H if lv else 0.0
+        if lv:
+            add(beam, 0, -DEPTH / 2, z - 0.115)
+            add(beam, 0, DEPTH / 2, z - 0.115, math.pi)
+        for s in (-1, 0, 1):
+            x, y = s * 0.87 + rng.uniform(-0.02, 0.02), rng.uniform(-0.02, 0.02)
+            add(pallet, x, y, z, rng.uniform(-0.015, 0.015))
+            for k in range(rng.choice((5, 5, 5, 5, 4, 4, 3))):
+                add(rng.choice((tires[1], tires[1], tires[0])), x + rng.uniform(-0.012, 0.012), y + rng.uniform(-0.012, 0.012),
+                    z + 0.142 + k * TIRE_W * 1.004, -math.pi / 2 + rng.gauss(0, 0.45))
+    return col
+
+
+def haze(materials, color, strength):
+    """Distant things fade, as they do in a big dusty building."""
+    for m in materials:
+        nt = m.node_tree
+        out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+        if "haze" not in nt.nodes:
+            path = nt.nodes.new("ShaderNodeLightPath")
+            prev = path.outputs["Ray Length"]
+            for op, value in (("SUBTRACT", 18), ("MAXIMUM", 0), ("DIVIDE", -62), ("EXPONENT", None)):
+                n = nt.nodes.new("ShaderNodeMath")
+                n.operation = op
+                nt.links.new(prev, n.inputs[0])
+                if value is not None:
+                    n.inputs[1].default_value = value
+                prev = n.outputs[0]
+            flip = nt.nodes.new("ShaderNodeMath")
+            flip.operation = "SUBTRACT"
+            flip.inputs[0].default_value = 1
+            nt.links.new(prev, flip.inputs[1])
+            only = nt.nodes.new("ShaderNodeMath")
+            only.operation = "MULTIPLY"
+            nt.links.new(flip.outputs[0], only.inputs[0])
+            nt.links.new(path.outputs["Is Camera Ray"], only.inputs[1])
+            em = nt.nodes.new("ShaderNodeEmission")
+            em.name = "haze"
+            mix = nt.nodes.new("ShaderNodeMixShader")
+            before = out.inputs["Surface"].links[0].from_socket
+            nt.links.new(only.outputs[0], mix.inputs[0])
+            nt.links.new(before, mix.inputs[1])
+            nt.links.new(em.outputs[0], mix.inputs[2])
+            nt.links.new(mix.outputs[0], out.inputs["Surface"])
+        nt.nodes["haze"].inputs["Color"].default_value = (*color, 1)
+        nt.nodes["haze"].inputs["Strength"].default_value = strength
+
+
 def build():
     clear()
     M = {
-        "rubber": shader("rubber", (0.022, 0.022, 0.024), 0.62, vary=0.35),
+        "rubber": shader("rubber", (0.024, 0.024, 0.026), 0.6, vary=0.4),
         "paper": shader("paper", (0.78, 0.78, 0.75), 0.6),
         "ink": shader("ink", (0.02, 0.02, 0.02), 0.6),
         "wood": shader("wood", (0.46, 0.30, 0.165), 0.75, noise=0.28, scale=9, bump=0.3),
         "blue": shader("blue", (0.012, 0.09, 0.42), 0.38, noise=0.12, scale=3, coat=0.2),
-        "orange": shader("orange", (0.86, 0.27, 0.012), 0.38, noise=0.1, scale=3, coat=0.2),
+        "orange": shader("orange", (0.84, 0.25, 0.012), 0.38, noise=0.1, scale=3, coat=0.2),
         "hole": shader("hole", (0.004, 0.006, 0.012), 0.9),
         "steel": shader("steel", (0.5, 0.5, 0.5), 0.35, metal=1),
-        "floor": shader("floor", (0.27, 0.27, 0.265), 0.27, noise=0.1, scale=2.2, bump=0.05),
-        "joint": shader("joint", (0.05, 0.05, 0.05), 0.8),
+        "floor": shader("floor", (0.27, 0.265, 0.25), 0.24, noise=0.09, scale=2.2, bump=0.05),
+        "joint": shader("joint", (0.07, 0.07, 0.07), 0.8),
         "line": shader("line", (0.75, 0.5, 0.04), 0.5, noise=0.25, scale=5),
-        "wall": shader("wall", (0.2, 0.215, 0.23), 0.7),
-        "roof": shader("roof", (0.2, 0.21, 0.22), 0.6, metal=0.2),
-        "sky": shader("sky", (0, 0, 0), 1, emit=((0.76, 0.88, 1.0), 8.5)),
-        "off": shader("off", (0.06, 0.075, 0.07), 0.25, coat=0.6),
+        "wall": shader("wall", (0.24, 0.26, 0.28), 0.7),
+        "roof": shader("roof", (0.3, 0.31, 0.33), 0.55, metal=0.2),
+        "sky": shader("sky", (0, 0, 0), 1, emit=((0.62, 0.8, 1.0), 0.55)),
+        "board": shader("board", (0.035, 0.038, 0.042), 0.55),
+        "paint": shader("paint", (0.86, 0.85, 0.8), 0.6, emit=((1, 0.97, 0.9), 0.22)),
+        "housing": shader("housing", (0.35, 0.36, 0.37), 0.5),
+        "glass": shader("glass", (0.3, 0.31, 0.32), 0.4),
+        "glow": shader("glow", (0, 0, 0), 1, emit=((1.0, 0.9, 0.76), 5)),
     }
     tires = [tire_mesh(M, False), tire_mesh(M, True)]
     pallet, upright, beam = pallet_mesh(M), upright_mesh(M), beam_mesh(M)
+    bays = [bay_collection(n, tires, pallet, beam) for n in range(14)]
+    sign, lamp = sign_mesh(M), lamp_mesh(M, False)
+    scene = bpy.context.scene
 
-    length = BAYS * BAY_W
-    signs = []
-    # Two rows of racks each side, back to back, so the shelves fill the view
-    for side, row in ((-1, 0), (1, 0), (-1, 1), (1, 1)):
-        x = side * (AISLE / 2 + DEPTH / 2 + row * (DEPTH + 0.22))
-        turn = -side * math.pi / 2   # local -Y faces the aisle
-        for i in range(BAYS + 1):
-            put(upright, x, i * BAY_W, 0, turn)
-        for i in range(BAYS):
-            y = (i + 0.5) * BAY_W
-            for lv in range(LEVELS):
-                z = FIRST + lv * LEVEL_H
-                if lv:
-                    for front in (-1, 1):
-                        put(beam, x - side * front * DEPTH / 2, y, z - 0.115, turn, flip=front < 0)
-                for s in (-1, 0, 1):
-                    px, py = x + rng.uniform(-0.02, 0.02), y + s * 0.87 + rng.uniform(-0.02, 0.02)
-                    base = z if lv else 0.0
-                    put(pallet, px, py, base, turn + rng.uniform(-0.015, 0.015))
-                    high = rng.choice((5, 5, 5, 4, 4, 3)) if lv < LEVELS - 1 else rng.choice((3, 4, 5, 5))
-                    for k in range(high):
-                        # Labels face the aisle, more or less
-                        face = math.pi if side > 0 else 0
-                        put(rng.choice((tires[1], tires[1], tires[0])), px + rng.uniform(-0.012, 0.012), py + rng.uniform(-0.012, 0.012),
-                            base + 0.142 + k * TIRE_W * 1.004, face + rng.gauss(0, 0.45))
-            if not row:
-                signs.append((i, side, x - side * 0.2, y))
+    for side in (-1, 1):
+        for block in range(BLOCKS):
+            inner = AISLE / 2 + block * (BLOCK_W + SIDE_AISLE)
+            for row, back in ((inner + DEPTH / 2, False), (inner + BLOCK_W - DEPTH / 2, True)):
+                x = side * row
+                # Front rows face the aisle nearer the middle, back rows face the next one out
+                turn = side * math.pi / 2 * (1 if back else -1)
+                for i in range(FIRST_BAY, BAYS + 1):
+                    put(upright, x, i * BAY_W, 0, turn)
+                for i in range(FIRST_BAY, BAYS):
+                    ob = bpy.data.objects.new("bay", None)
+                    ob.instance_type, ob.instance_collection = "COLLECTION", rng.choice(bays)
+                    ob.matrix_world = Matrix.Translation((x, (i + 0.5) * BAY_W, 0)) @ Matrix.Rotation(turn, 4, "Z")
+                    scene.collection.objects.link(ob)
+                    if not back and i >= 1:
+                        put(sign, x - side * 0.3, (i + 0.5) * BAY_W, TOP + 0.02)
+    # Something going on in the side aisles
+    for side, aisle, y in ((-1, 1, 9), (1, 1, 15), (1, 2, 24), (-1, 2, 31), (-1, 1, 38), (1, 1, 47)):
+        x = side * (AISLE / 2 + aisle * BLOCK_W + (aisle - 0.5) * SIDE_AISLE)
+        for dy in (0, 1.2):
+            put(pallet, x, y + dy, 0, 0.05)
+            for k in range(rng.choice((6, 7, 8))):
+                put(tires[1], x, y + dy, 0.142 + k * TIRE_W * 1.004, rng.uniform(0, 6))
 
-    # Floor, joints and aisle lines
+    near, far = FIRST_BAY * BAY_W - 6, BAYS * BAY_W + 4
+    half = AISLE / 2 + BLOCKS * (BLOCK_W + SIDE_AISLE)
     p = Part("floor")
-    p.box(-14, 14, -14, length + 9, -0.1, 0, "floor")
-    for y in range(-10, int(length) + 9, 5):
-        p.box(-14, 14, y - 0.004, y + 0.004, -0.01, 0.0006, "joint")
-    p.box(-0.004, 0.004, -14, length + 9, -0.01, 0.0006, "joint")
-    for s in (-1, 1):
-        p.box(s * (AISLE / 2 - 0.16) - 0.045, s * (AISLE / 2 - 0.16) + 0.045, -14, length + 1, -0.01, 0.0012, "line")
+    p.box(-half, half, near, far, -0.1, 0, "floor")
+    for y in range(int(near), int(far), 6):
+        p.box(-half, half, y - 0.004, y + 0.004, -0.01, 0.0006, "joint")
+    for a in range(-BLOCKS, BLOCKS + 1):
+        c = aisle_x(a)
+        w = (AISLE if a == 0 else SIDE_AISLE) / 2 - 0.16
+        for s in (-1, 1):
+            p.box(c + s * w - 0.045, c + s * w + 0.045, near, far - 3, -0.01, 0.0012, "line")
     put(finish(p, M))
 
-    # Shell: far wall with a loading door, side walls, and a ribbed roof with skylights
-    p, H = Part("shell"), 11.5
-    p.box(-14, 14, length + 8.8, length + 9, 0, H, "wall")
+    p = Part("shell")
+    p.box(-half, half, far, far + 0.2, 0, ROOF, "wall")
     for s in (-1, 1):
-        p.box(s * 14 - 0.1, s * 14 + 0.1, -14, length + 9, 0, H, "wall")
-    for i in range(140):
-        x = -14 + i * 0.2
-        p.box(x, x + 0.1, -14, length + 9, H, H + 0.06, "roof")
-    p.box(-14, 14, -14, length + 9, H + 0.06, H + 0.1, "roof")
-    for y in range(-12, int(length) + 9, 6):
-        p.box(-14, 14, y - 0.1, y + 0.1, H - 0.45, H, "roof", bevel=0.01)
-    for x in (-8.4, 0, 8.4):
-        for y in range(-9, int(length) + 6, 6):
-            p.box(x - 1.1, x + 1.1, y - 2.2, y + 2.2, H - 0.03, H - 0.01, "sky")
+        p.box(s * half - 0.1, s * half + 0.1, near, far, 0, ROOF, "wall")
+    n = int(2 * half / 0.24)
+    for i in range(n):
+        x = -half + i * 0.24
+        p.box(x, x + 0.12, near, far, ROOF, ROOF + 0.07, "roof")
+    p.box(-half, half, near, far, ROOF + 0.07, ROOF + 0.1, "roof")
+    for i in range(FIRST_BAY, BAYS + 1, 3):
+        y = (i + 0.5) * BAY_W + BAY_W / 2
+        p.box(-half, half, y - 0.09, y + 0.09, ROOF - 0.55, ROOF, "roof", bevel=0.01)
+        for a in range(-BLOCKS, BLOCKS):
+            x = (aisle_x(a) + aisle_x(a + 1)) / 2
+            p.box(x - 0.6, x + 0.6, y + 1.6, y + 6.6, ROOF - 0.03, ROOF - 0.01, "sky")
     put(finish(p, M))
-    return M, signs
+    return M, lamp
 
 
-def add_signs(M, signs, lit=None):
-    """A check over every bay. Bays numbered `lit` glow and light up their surroundings."""
-    dark = check_mesh("check_off", M, "off")
-    M["on"] = shader("on", (0, 0, 0), 1, emit=((0.06, 1.0, 0.3), 1.6))
-    bright = check_mesh("check_on", M, "on")
-    for i, side, x, y in signs:
-        ob = put(bright if i == lit else dark, x, y, TOP + 1.05)
-        if i == lit:
-            light = bpy.data.lights.new("spill", "AREA")
-            light.energy, light.color, light.size, light.size_y = 125, (0.26, 1.0, 0.46), 0.4, 2.2
-            light.shape, light.spread = "RECTANGLE", math.radians(95)
-            lo = bpy.data.objects.new("spill", light)
-            # Hangs over the aisle and shines back down the face of its own bay
-            here = Vector((side * (AISLE / 2 - 1.25), y, TOP + 0.9))
-            aim = Vector((side * (AISLE / 2 + 0.25), y, 3.2)) - here
-            lo.matrix_world = Matrix.Translation(here) @ aim.to_track_quat("-Z", "Y").to_matrix().to_4x4()
+def aisle_x(a):
+    """Center of an aisle: 0 is the main one, then 1, 2, 3 outward to either side."""
+    if a == 0:
+        return 0.0
+    s = 1 if a > 0 else -1
+    return s * (AISLE / 2 + abs(a) * BLOCK_W + (abs(a) - 0.5) * SIDE_AISLE)
+
+
+def set_lamps(M, lamp, on):
+    """Place every lamp, with the groups listed in `on` lit and their signs checked."""
+    for ob in [o for o in bpy.data.objects if o.get("lamp")]:
+        bpy.data.objects.remove(ob)
+    lit_mesh, tick = lamp_mesh(M, True), tick_mesh(M)
+    lights = {}
+    for a in range(-BLOCKS, BLOCKS + 1):
+        for i in range(FIRST_BAY, BAYS):
+            # Bays beside the camera belong with the nearest group
+            group = next(g for g, (main, lo, hi) in enumerate(GROUPS) if main == (a == 0) and lo <= max(0, i) <= hi)
+            lit = group in on
+            x, y = aisle_x(a), (i + 0.5) * BAY_W
+            ob = put(lit_mesh if lit else lamp, x, y, LAMP_Z)
+            ob["lamp"] = True
+            if not lit:
+                continue
+            if a not in lights:
+                light = bpy.data.lights.new("lamp", "AREA")
+                light.shape, light.size, light.size_y = "RECTANGLE", 0.3, 1.8
+                light.energy, light.color = 170 if a == 0 else 125, (1.0, 0.89, 0.74)
+                lights[a] = light
+            lo = bpy.data.objects.new("light", lights[a])
+            lo.location = (x, y, LAMP_Z - 0.02)
             lo.visible_camera = False
+            lo["lamp"] = True
             bpy.context.scene.collection.objects.link(lo)
-        ob["sign"] = True
+            # Signs belong to the aisle their rack faces
+            for side in ((-1, 1) if a == 0 else ((1,) if a > 0 else (-1,))):
+                block = abs(a)
+                if i < 1 or block >= BLOCKS:
+                    continue
+                sx = side * (AISLE / 2 + block * (BLOCK_W + SIDE_AISLE) + DEPTH / 2 - 0.3)
+                put(tick, sx, y, TOP + 0.02)["lamp"] = True
 
 
 def camera():
     cam = bpy.data.objects.new("Camera", bpy.data.cameras.new("Camera"))
     if SHAPE == "wide":
-        eye, look, fov = Vector((0, -4.4, 8.75)), Vector((0, 11, 3.6)), 66
+        eye, look, fov = Vector((0, -3.2, 11.2)), Vector((0, 20, 4.9)), 68
     else:
-        eye, look, fov = Vector((0, -7.5, 9.2)), Vector((0, 11, 3.9)), 40
+        eye, look, fov = Vector((0, -5.5, 11.2)), Vector((0, 20, 5.6)), 42
     cam.data.sensor_fit, cam.data.angle = "HORIZONTAL", math.radians(fov)
     cam.matrix_world = Matrix.Translation(eye) @ (look - eye).to_track_quat("-Z", "Y").to_matrix().to_4x4()
+    cam.data.clip_end = 400
     bpy.context.scene.collection.objects.link(cam)
     bpy.context.scene.camera = cam
 
@@ -361,27 +485,51 @@ def settings(scale, samples):
     return sc
 
 
+def render(name, scale):
+    scene = settings(scale, SAMPLES)
+    scene.view_settings.view_transform = "Standard"
+    scene.view_settings.look = "None"
+    scene.render.filepath = os.path.join(OUT, f"{SHAPE}_{name}.png")
+    bpy.ops.render.render(write_still=True)
+
+
 os.makedirs(OUT, exist_ok=True)
-materials, all_signs = build()
+materials, lamp_off = build()
 camera()
-if WHAT in ("base", "both"):
-    add_signs(materials, all_signs)
+sky = next(n for n in materials["sky"].node_tree.nodes if n.type == "BSDF_PRINCIPLED").inputs["Emission Strength"]
+daylight = sky.default_value
+HAZE, NIGHT = (0.62, 0.6, 0.56), (0.35, 0.45, 0.58)
+if WHAT == "base":
+    set_lamps(materials, lamp_off, ())
+    haze(materials.values(), NIGHT, 0.03)
+    render("base", SCALE)
+elif WHAT == "all":
+    set_lamps(materials, lamp_off, range(len(GROUPS)))
+    haze(materials.values(), HAZE, 0.2)
+    render("all", SCALE)
+elif WHAT == "ticks":
+    set_lamps(materials, lamp_off, range(len(GROUPS)))
+    for ob in [o for o in bpy.data.objects if o.type == "LIGHT"]:
+        bpy.data.objects.remove(ob)
+    for name, value in (("sky", 0), ("glow", 0), ("paint", 1)):
+        shade = next(n for n in materials[name].node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+        shade.inputs["Emission Strength"].default_value = value
+        shade.inputs["Emission Color"].default_value = (1, 1, 1, 1)
+    haze(materials.values(), HAZE, 0)
+    render("ticks", SCALE)
+elif WHAT == "blend":
+    set_lamps(materials, lamp_off, range(len(GROUPS)))
+    haze(materials.values(), HAZE, 0.2)
     scene = settings(SCALE, SAMPLES)
     scene.view_settings.view_transform = "AgX"
-    scene.view_settings.look = "AgX - Medium High Contrast"
-    scene.view_settings.exposure = 0.0
-    scene.render.filepath = os.path.join(OUT, f"{SHAPE}_base.png")
-    bpy.ops.render.render(write_still=True)
-if WHAT in ("lights", "both"):
-    sky = next(n for n in materials["sky"].node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-    sky.inputs["Emission Strength"].default_value = 0
-    pick = range(BAYS) if len(args) <= 5 else [int(v) for v in args[5].split(",")]
-    for bay in pick:
-        for ob in [o for o in bpy.data.objects if o.get("sign") or o.type == "LIGHT"]:
-            bpy.data.objects.remove(ob)
-        add_signs(materials, all_signs, lit=bay)
-        scene = settings(SCALE * 0.5, SAMPLES)
-        scene.view_settings.view_transform = "Standard"
-        scene.view_settings.look = "None"
-        scene.render.filepath = os.path.join(OUT, f"{SHAPE}_light_{bay:02d}.png")
-        bpy.ops.render.render(write_still=True)
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "warehouse.blend"), compress=True)
+else:
+    sky.default_value = 0
+    for g in range(len(GROUPS)) if WHAT == "lights" else [int(v) for v in WHAT.split(",")]:
+        set_lamps(materials, lamp_off, (g,))
+        # Each group brightens the haze by its share of the building
+        main, first, last = GROUPS[g]
+        share = (last - first + 1) / BAYS * (0.4 if main else 0.6)
+        haze(materials.values(), HAZE, 0.17 * share)
+        render(f"light_{g:02d}", SCALE * 0.5)
+sky.default_value = daylight
