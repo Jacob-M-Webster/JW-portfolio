@@ -7,43 +7,12 @@ import { BuildPlan, type PileBrick } from './plan.ts'
 import { ELBOW_Y, TOOL, type ToolName } from './arm.ts'
 import { NAME_BOTTOM } from './letters.ts'
 import type { Grasp } from './grasp.ts'
+import { LOOKS, type LookName } from './looks.ts'
 import grasps from './grasps.json'
 import pile from './pile.json'
 
 export type { ToolName }
-export type LookName = 'classic' | 'workshop' | 'mono'
-
-interface Look {
-  plate: string
-  letters: string[]
-  loose: string[]
-  shell: string
-  dark: string
-  accent: string
-  key: number
-  fill: number
-}
-
-const LOOKS: Record<LookName, Look> = {
-  classic: {
-    plate: '#b4bcc1',
-    letters: ['#c4120e', '#0a4aa3', '#f2a900', '#0f7a35', '#ea5504', '#0a4aa3', '#f2a900', '#c4120e', '#0f7a35', '#ea5504', '#0a4aa3', '#c4120e'],
-    loose: ['#c4120e', '#0a4aa3', '#f2a900', '#0f7a35', '#ea5504', '#f3f1ea'],
-    shell: '#c9cdd1', dark: '#1b1d20', accent: '#ea5504', key: 2.5, fill: 0.36,
-  },
-  workshop: {
-    plate: '#3a4247',
-    letters: ['#f1eee4'],
-    loose: ['#f1eee4', '#f1eee4', '#f1eee4', '#ff5a1f', '#59636a'],
-    shell: '#cdd1d4', dark: '#121416', accent: '#ff5a1f', key: 3.2, fill: 0.5,
-  },
-  mono: {
-    plate: '#c23a1f',
-    letters: ['#f2603c'],
-    loose: ['#de4c2b', '#c23a1f'],
-    shell: '#d6d3cf', dark: '#1d1816', accent: '#e4482a', key: 2.6, fill: 0.34,
-  },
-}
+export type { LookName }
 
 const FOV = 26
 const NAME_HALF = 29

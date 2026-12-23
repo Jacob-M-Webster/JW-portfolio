@@ -3,7 +3,7 @@
 ---
 
 <!DOCTYPE html>
-<html lang="en" data-look="workshop">
+<html lang="en" data-look="multicolor">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -37,7 +37,7 @@
       <select id="tool"><option value="claw">Claw</option><option value="vacuum">Vacuum</option></select>
     </label>
     <label>Look
-      <select id="look"><option value="workshop">Workshop</option><option value="classic">Classic</option><option value="mono">Mono</option></select>
+      <select id="look"><option value="multicolor">Multicolor</option><option value="workshop">Workshop</option><option value="classic">Classic</option><option value="mono">Mono</option></select>
     </label>
   </aside>
 </body>
@@ -45,7 +45,7 @@
 
 <style is:global>
   :root { --plate: #b4bcc1; --ink: #14181b; --chip: #ffffffe6; }
-  [data-look='workshop'] { --plate: #3a4247; --ink: #f1eee4; --chip: #14181be6; }
+  [data-look='multicolor'], [data-look='workshop'] { --plate: #3a4247; --ink: #f1eee4; --chip: #14181be6; }
   [data-look='mono'] { --plate: #c23a1f; --ink: #14100e; --chip: #fff4eee6; }
   * { box-sizing: border-box; margin: 0; }
   body { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100vh; height: 100svh; background: var(--plate); color: var(--ink); font: 500 16px/1.4 'Helvetica Neue', Arial, sans-serif; }
