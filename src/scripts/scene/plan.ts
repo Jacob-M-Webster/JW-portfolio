@@ -1,192 +1,174 @@
-// Works out the whole build ahead of time: who places which brick, and when.
-// Everything is a pure function of time, so the scene can be paused, scrubbed or skipped.
+// Turns the list of grasps into motion. Everything is a pure function of time, so the
+// scene can be paused, scrubbed or skipped.
 import { Matrix4, Quaternion, Vector3 } from 'three'
-import { REST_BASE, TILT, blend, locate, solve, type Arm, type Pose, type ToolName } from './arm.ts'
-import { nameSlots, type BrickType } from './letters.ts'
+import { REST_BASE, TOOL, TOOLS, blend, locate, solve, type Pose, type Rig, type ToolName } from './arm.ts'
+import { holdPoint, holdRotation, type Grasp, type PileBrick } from './grasp.ts'
 
-export interface PileBrick { t: string; p: number[]; q: number[] }
+export type { PileBrick }
 
-interface Move {
-  type: BrickType
+/** Seconds for one arm to fetch and place one brick. Change this to change the pace. */
+export const CYCLE = 1.4
+const LEAD_IN = 0.7
+const LEAD_OUT = 0.9
+/** How one cycle is shared out. The rest is the two swings. */
+const GRIP = 0.12, RELEASE = 0.08
+/** Finger angles, radians */
+const WIDE = 0.15, NARROW = 0.06
+
+interface Trip {
+  grasp: Grasp
   from: Vector3
+  toQ: Quaternion
   fromQ: Quaternion
   to: Vector3
-  toQ: Quaternion
-  letter: number
-  start: number
-  end: number
-  /** -1 left arm, 1 right arm, 0 follows an arm on its own */
-  arm: number
+  /** arrives at the brick, has hold of it, arrives at the slot, has let go */
+  reach: number
+  held: number
+  down: number
+  gone: number
 }
-interface Trip { pick: number; place: number; move: Move }
-
-export const BRICK_H = 1.2
-const HOVER = 5.2
-const FIRST_PICK = 0.75
-const LAST_PLACE = 6.1
-export const DURATION = 7
-/** letters in the order each arm builds them */
-const ORDER = { '-1': [0, 1, 2, 5, 6, 7], '1': [4, 3, 11, 10, 9, 8] }
-const UP = new Vector3(0, 1, 0)
+interface Stop { pose: Pose; wrist: Vector3; q: Quaternion }
 
 const clamp = (v: number) => Math.min(1, Math.max(0, v))
 const smooth = (v: number) => { v = clamp(v); return v * v * v * (v * (v * 6 - 15) + 10) }
-const yaw = (a: number) => new Quaternion().setFromAxisAngle(UP, a)
+const mix = (a: number, b: number, t: number) => a + (b - a) * t
 
 export class BuildPlan {
-  moves: Move[] = []
-  loose: PileBrick[] = []
   trips: Record<number, Trip[]> = { [-1]: [], 1: [] }
-  baseX = REST_BASE
-  baseZ = 14
-  tool: ToolName = 'claw'
+  moves: (Trip & { arm: number })[] = []
+  loose: PileBrick[] = []
+  duration: number
+  private tool: ToolName = 'claw'
+  private baseX = REST_BASE
+  private stops = new Map<Trip, { pick: Stop; place: Stop }>()
 
-  constructor(pile: PileBrick[], pileZ: number) {
-    const slots = nameSlots()
-    const stock = [...pile].sort((a, b) => b.p[1] - a.p[1])
-    const byLetter = new Map<number, typeof slots>()
-    slots.forEach((s) => byLetter.set(s.letter, [...(byLetter.get(s.letter) ?? []), s]))
-
-    for (const side of [-1, 1]) {
-      // Two trips per letter. Each round trip is quicker than the last, down to a floor.
-      const letters = ORDER[side as -1 | 1]
-      const count = letters.length * 2
-      const weights = Array.from({ length: count }, (_, i) => Math.max(0.42, 0.8 ** i))
-      const total = weights.reduce((a, b) => a + b, 0)
-      let clock = FIRST_PICK - 0.42
-      const span = LAST_PLACE - 0.18 - (FIRST_PICK - 0.42)
-      letters.forEach((letter, li) => {
-        const all = byLetter.get(letter)!
-        const carried = [all[0], all[all.length - 1]]
-        const followers = all.slice(1, -1)
-        const places: number[] = []
-        carried.forEach((slot, k) => {
-          const round = (weights[li * 2 + k] / total) * span
-          // The right arm runs half a cycle behind, so one places while the other picks.
-          const lag = side === 1 ? round / 2 : 0
-          const pick = clock + lag + round * 0.42
-          const place = clock + lag + round * 0.93
-          clock += round
-          places.push(place)
-          const move = this.assign(slot, stock, side, pileZ)
-          Object.assign(move, { start: pick, end: place, arm: side })
-          this.trips[side].push({ pick, place, move })
-        })
-        // The rest of the letter streams in between the arm's two placements.
-        followers.forEach((slot, i) => {
-          const move = this.assign(slot, stock, side, pileZ)
-          const end = places[0] + (places[1] - places[0]) * ((i + 1) / (followers.length + 1))
-          Object.assign(move, { start: Math.max(0.9, end - 0.62), end, arm: 0 })
-        })
-      })
+  constructor(pile: PileBrick[], grasps: Grasp[], pileZ: number) {
+    const used = new Set(grasps.map((g) => g.brick))
+    this.loose = pile.filter((_, i) => !used.has(i))
+    for (const grasp of grasps) {
+      const b = pile[grasp.brick]
+      // The right arm runs half a cycle behind, so one places while the other picks.
+      const start = LEAD_IN + (grasp.turn + (grasp.arm > 0 ? 0.5 : 0)) * CYCLE
+      const swing = (1 - GRIP - RELEASE) / 2
+      const reach = start + swing * CYCLE
+      const held = reach + GRIP * CYCLE
+      const down = held + swing * CYCLE
+      const trip = {
+        grasp, arm: grasp.arm,
+        from: new Vector3(b.p[0], b.p[1], b.p[2] + pileZ),
+        fromQ: new Quaternion(...(b.q as [number, number, number, number])),
+        to: new Vector3(grasp.slot.x, 0, grasp.slot.z),
+        toQ: new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), grasp.rest * Math.PI / 2),
+        reach, held, down, gone: down + RELEASE * CYCLE,
+      }
+      this.trips[grasp.arm].push(trip)
+      this.moves.push(trip)
     }
-    this.loose = stock
-  }
-
-  private assign(slot: ReturnType<typeof nameSlots>[number], stock: PileBrick[], side: number, pileZ: number): Move {
-    // Highest free brick of the right size on this arm's half of the pile.
-    const fits = (b: PileBrick) => b.t === slot.type
-    let i = stock.findIndex((b) => fits(b) && b.p[0] * side > 2.5)
-    if (i < 0) i = stock.findIndex(fits)
-    if (i < 0) throw new Error(`The pile ran out of ${slot.type}`)
-    const [b] = stock.splice(i, 1)
-    const fromQ = new Quaternion(...(b.q as [number, number, number, number]))
-    // Both ends of a brick look the same, so turn whichever way is shorter.
-    const turns = [0, Math.PI].map((a) => yaw(a + (slot.vertical ? Math.PI / 2 : 0)))
-    const toQ = turns.sort((p, q) => fromQ.angleTo(p) - fromQ.angleTo(q))[0]
-    const move: Move = {
-      type: slot.type, letter: slot.letter, fromQ, toQ,
-      from: new Vector3(b.p[0], b.p[1], b.p[2] + pileZ),
-      to: new Vector3(slot.x, 0, slot.z),
-      start: 0, end: 0, arm: 0,
-    }
-    this.moves.push(move)
-    return move
+    this.duration = Math.max(...this.moves.map((m) => m.gone)) + LEAD_OUT
   }
 
   /** Keep the shoulders off screen, whatever the window shape. */
   setView(halfWidth: number) {
     this.baseX = Math.max(REST_BASE, halfWidth + 9)
+    this.stops.clear()
+  }
+  setTool(tool: ToolName) {
+    this.tool = tool
+    this.stops.clear()
+  }
+  get base() { return { x: this.baseX, z: 14 } }
+
+  private rig(side: number): Rig {
+    return { side, baseX: side * this.baseX, baseZ: 14, scale: this.baseX / REST_BASE }
   }
 
-  private rig(side: number): Arm {
-    return { side, baseX: side * this.baseX, baseZ: this.baseZ, scale: this.baseX / REST_BASE, tilt: TILT[this.tool] }
+  /** Arm position for holding a brick that sits at p with rotation q. */
+  private hold(rig: Rig, g: Grasp, p: Vector3, q: Quaternion): Stop {
+    const tool = TOOLS[this.tool]
+    const tq = q.clone().multiply(holdRotation(g.quarter, tool))
+    const wrist = holdPoint(this.tool === 'claw' ? g.along : 0, tool).applyQuaternion(q).add(p)
+      .add(new Vector3(0, TOOL, 0).applyQuaternion(tq))
+    return { pose: solve(rig, wrist.x, wrist.y, wrist.z), wrist, q: tq }
+  }
+
+  private stopsFor(trip: Trip) {
+    let s = this.stops.get(trip)
+    if (!s) {
+      const rig = this.rig(trip.grasp.arm)
+      s = { pick: this.hold(rig, trip.grasp, trip.from, trip.fromQ), place: this.hold(rig, trip.grasp, trip.to, trip.toQ) }
+      this.stops.set(trip, s)
+    }
+    return s
   }
 
   /** Where one arm is at time t. */
   arm(side: number, t: number) {
     const rig = this.rig(side)
     const trips = this.trips[side]
-    const stop = (time: number, x: number, y: number, z: number, brick: number | null) => {
-      const pose = solve(rig, x, y, z)
-      // Square the tool to the brick. It grips studs, so any quarter turn will do.
-      const off = brick === null ? 0 : brick - (pose.shoulder + pose.elbow)
-      return { t: time, pose, y, roll: Math.atan2(Math.sin(4 * off), Math.cos(4 * off)) / 4 }
-    }
-    const away = [side * (this.baseX - 1), HOVER, -26] as const
-    const stops = [stop(trips[0].pick - 0.62, ...away, null)]
-    for (const { pick, place, move } of trips) {
-      const top = new Vector3(0, BRICK_H, 0).applyQuaternion(move.fromQ).add(move.from)
-      stops.push(stop(pick, move.from.x, Math.max(top.y, move.from.y + 0.6), move.from.z, this.heading(move.fromQ)))
-      stops.push(stop(place, move.to.x, BRICK_H, move.to.z, this.heading(move.toQ)))
-    }
-    stops.push(stop(stops[stops.length - 1].t + 0.75, ...away, null))
+    const parked: Stop = (() => {
+      const wrist = new Vector3(side * (this.baseX - 2), 14, -24)
+      const lean = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), TOOLS[this.tool].lean)
+      const q = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), side < 0 ? -0.3 : Math.PI + 0.3).multiply(lean)
+      return { pose: solve(rig, wrist.x, wrist.y, wrist.z), wrist, q }
+    })()
 
-    let i = stops.findIndex((s) => s.t > t)
-    if (i < 0) i = stops.length
-    const a = stops[Math.max(0, i - 1)]
-    const b = stops[Math.min(stops.length - 1, i)]
-    const u = clamp((t - a.t) / Math.max(1e-6, b.t - a.t))
-    // Rise, swing, then drop: the swing waits for the lift, like a real pick-and-place cycle.
-    const swing = smooth((u - 0.12) / 0.76)
-    const hover = Math.max(HOVER, a.y + 1.2, b.y + 1.2) + 1.2
-    const y = a.y + (hover - a.y) * smooth(u / 0.34) + (b.y - hover) * smooth((u - 0.7) / 0.3)
-    const busy = trips.some((tr) => t >= tr.pick && t < tr.place)
-    // Fingers open ahead of a pick and just after a release.
-    const gap = trips.reduce((g, tr) => Math.min(g, Math.abs(t - tr.pick), Math.abs(t - tr.place)), 1)
-    return {
-      ...locate(rig, blend(a.pose, b.pose, swing), y),
-      shoulder: blend(a.pose, b.pose, swing).shoulder,
-      roll: a.roll + (b.roll - a.roll) * swing,
-      open: busy ? 0 : Math.min(1, gap / 0.07),
-      scale: rig.scale,
-    }
-  }
-
-  /** Direction a brick's long side points, seen from above. */
-  private heading(q: Quaternion) {
-    const v = new Vector3(1, 0, 0).applyQuaternion(q)
-    return Math.atan2(-v.z, v.x)
-  }
-
-  /** Position of a travelling brick at time t. */
-  brick(m: Move, t: number, out: Matrix4) {
-    const u = clamp((t - m.start) / (m.end - m.start))
-    const pos = new Vector3()
-    const q = new Quaternion()
-    if (u <= 0) {
-      pos.copy(m.from)
-      q.copy(m.fromQ)
-    } else if (u >= 1) {
-      // A quick press into the studs, then a tiny rebound.
-      const s = (t - m.end) / 0.16
-      pos.copy(m.to)
-      if (s < 1) pos.y += Math.sin(s * Math.PI) * 0.07 * (1 - s)
-      q.copy(m.toQ)
-    } else if (m.arm) {
-      const a = this.arm(m.arm, t)
-      const level = smooth(u / 0.45)
-      q.slerpQuaternions(m.fromQ, m.toQ, level)
-      // Hang from the gripper, easing out of however the brick was lying.
-      const start = this.arm(m.arm, m.start)
-      const slack = new Vector3(start.x, start.y, start.z).sub(m.from).multiplyScalar(1 - level)
-      pos.set(a.x, a.y - BRICK_H * level, a.z).sub(slack)
+    let a = parked, b = parked, t0 = 0, t1 = 1, open = WIDE
+    const i = trips.findIndex((tr) => t < tr.gone)
+    const trip = trips[i]
+    if (!trip) {
+      const last = trips[trips.length - 1]
+      a = this.stopsFor(last).place
+      t0 = last.gone
+      t1 = last.gone + LEAD_OUT * 0.95
+      open = mix(NARROW, WIDE, smooth((t - t0) / 0.3))
     } else {
-      const s = smooth(u)
-      pos.lerpVectors(m.from, m.to, s)
-      pos.y += Math.sin(Math.PI * Math.min(1, u * 1.02)) * 5.5 * (1 - 0.35 * u)
-      q.slerpQuaternions(m.fromQ, m.toQ, smooth(u * 1.25))
+      const { pick, place } = this.stopsFor(trip)
+      if (t < trip.reach) {
+        const before = trips[i - 1]
+        a = before ? this.stopsFor(before).place : parked
+        b = pick
+        t0 = before ? before.gone : LEAD_IN * 0.1
+        t1 = trip.reach
+        open = before ? mix(NARROW, WIDE, smooth((t - t0) / (t1 - t0) / 0.5)) : WIDE
+      } else if (t < trip.down) {
+        a = pick
+        b = place
+        t0 = trip.held
+        t1 = trip.down
+        open = WIDE * (1 - smooth((t - trip.reach) / (trip.held - trip.reach)))
+      } else {
+        a = b = place
+        open = NARROW * smooth((t - trip.down) / (trip.gone - trip.down))
+      }
     }
-    return out.compose(pos, q, new Vector3(1, 1, 1))
+
+    const u = clamp((t - t0) / (t1 - t0))
+    // Straight up, swing across, straight down. The ends stay vertical so bricks and fingers
+    // slide past their neighbours, and the middle is rounded off so the arm never stops dead.
+    const swing = smooth((u - 0.2) / 0.6)
+    const travel = Math.max(a.wrist.y, b.wrist.y) + 3.6
+    const y = a === b ? a.wrist.y
+      : a.wrist.y + (travel - a.wrist.y) * smooth(u / 0.42) + (b.wrist.y - travel) * smooth((u - 0.58) / 0.42)
+    const pose = blend(a.pose, b.pose, swing)
+    const at = locate(rig, pose, y)
+    // Rising and falling changes the forearm's flat length, so solve again for the exact spot.
+    const level = locate(rig, pose, mix(a.wrist.y, b.wrist.y, swing))
+    const exact = solve(rig, level.wx, at.wy, level.wz)
+    const q = a.q.clone().slerp(b.q, swing)
+    return { ...locate(rig, exact, at.wy), shoulder: exact.shoulder, q, open, scale: rig.scale }
+  }
+
+  /** Position of a brick at time t: in the pile, in the gripper, or in the name. */
+  brick(m: Trip, t: number, out: Matrix4) {
+    const one = new Vector3(1, 1, 1)
+    if (t <= m.held) return out.compose(m.from, m.fromQ, one)
+    if (t >= m.down) return out.compose(m.to, m.toQ, one)
+    const tool = TOOLS[this.tool]
+    const a = this.arm(m.grasp.arm, t)
+    // Held rigidly: undo the grip to get from the tool back to the brick.
+    const q = a.q.clone().multiply(holdRotation(m.grasp.quarter, tool).invert())
+    const tip = new Vector3(0, -TOOL, 0).applyQuaternion(a.q).add(new Vector3(a.wx, a.wy, a.wz))
+    const p = tip.sub(holdPoint(this.tool === 'claw' ? m.grasp.along : 0, tool).applyQuaternion(q))
+    return out.compose(p, q, one)
   }
 }

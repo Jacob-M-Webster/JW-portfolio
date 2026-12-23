@@ -9,6 +9,10 @@
 | `--blend` | also saves an editable `blender/opening.blend` |
 | `--no-pile` | skips the slow pile physics and keeps the current pile |
 
+**After the pile changes,** work out the arm movements again:
+
+    node blender/plan_grasps.mjs
+
 **Editing by hand:** change anything in `opening.blend`, but keep the object names and origins. Then export the
 nine parts as glTF binary to `src/scripts/scene/opening.glb` with *Selected Objects*, *Apply Modifiers* and
 *Active Vertex Color* on, with every object back at the world origin. One unit is one stud.

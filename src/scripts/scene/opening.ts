@@ -3,12 +3,13 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
-import { BuildPlan, DURATION, type PileBrick } from './plan.ts'
-import { ELBOW_Y, TILT, type ToolName } from './arm.ts'
+import { BuildPlan, type PileBrick } from './plan.ts'
+import { ELBOW_Y, TOOL, type ToolName } from './arm.ts'
 import { NAME_BOTTOM } from './letters.ts'
+import type { Grasp } from './grasp.ts'
+import grasps from './grasps.json'
 import pile from './pile.json'
 
-export { DURATION }
 export type { ToolName }
 export type LookName = 'classic' | 'workshop' | 'mono'
 
@@ -122,7 +123,7 @@ export async function createOpening(canvas: HTMLCanvasElement, look: LookName, t
   root.add(plate)
   let studs: THREE.InstancedMesh | null = null
 
-  let plan = new BuildPlan(pile as PileBrick[], -22)
+  let plan = new BuildPlan(pile as PileBrick[], grasps as Grasp[], -22)
   let moving: { mesh: THREE.InstancedMesh; index: number }[] = []
   const pileMeshes: THREE.InstancedMesh[] = []
   const mat4 = new THREE.Matrix4()
@@ -130,16 +131,16 @@ export async function createOpening(canvas: HTMLCanvasElement, look: LookName, t
 
   function layBricks(pileZ: number) {
     pileMeshes.splice(0).forEach((m) => { root.remove(m); m.dispose() })
-    plan = new BuildPlan(pile as PileBrick[], pileZ)
+    plan = new BuildPlan(pile as PileBrick[], grasps as Grasp[], pileZ)
     moving = []
     for (const type of ['brick_2x2', 'brick_2x4', 'brick_2x6']) {
-      const mine = plan.moves.filter((m) => m.type === type)
+      const mine = plan.moves.filter((m) => m.grasp.slot.type === type)
       const rest = plan.loose.filter((b) => b.t === type)
       const mesh = new THREE.InstancedMesh(geometry[type], plastic, mine.length + rest.length)
       mesh.castShadow = mesh.receiveShadow = true
       mesh.frustumCulled = false
       plan.moves.forEach((m, i) => {
-        if (m.type === type) moving[i] = { mesh, index: mine.indexOf(m) }
+        if (m.grasp.slot.type === type) moving[i] = { mesh, index: mine.indexOf(m) }
       })
       rest.forEach((b, i) => mesh.setMatrixAt(mine.length + i, mat4.compose(
         new THREE.Vector3(b.p[0], b.p[1], b.p[2] + pileZ),
@@ -163,7 +164,7 @@ export async function createOpening(canvas: HTMLCanvasElement, look: LookName, t
     scene.background = new THREE.Color(l.plate)
     plan.moves.forEach((m, i) => {
       const { mesh, index } = moving[i]
-      mesh.setColorAt(index, color.set(l.letters[m.letter % l.letters.length]))
+      mesh.setColorAt(index, color.set(l.letters[m.grasp.slot.letter % l.letters.length]))
     })
     pileMeshes.forEach((mesh) => {
       const used = moving.filter((m) => m.mesh === mesh).length
@@ -175,7 +176,7 @@ export async function createOpening(canvas: HTMLCanvasElement, look: LookName, t
   // Arms: upper arm > forearm > tool. Each part turns around its own joint.
   const arms = [-1, 1].map((side) => {
     const upper = part('arm_upper'), fore = part('arm_fore'), wrist = new THREE.Group()
-    fore.rotation.order = wrist.rotation.order = 'YZX'
+    fore.rotation.order = 'YZX'
     const claw = part('tool_claw'), vacuum = part('tool_vacuum')
     const fingers = [0, Math.PI].map((turn) => {
       const mount = new THREE.Group(), finger = part('claw_finger')
@@ -192,26 +193,26 @@ export async function createOpening(canvas: HTMLCanvasElement, look: LookName, t
 
   let time = 0
   const drift = new THREE.Vector2()
+  const mount = new THREE.Vector3()
 
   function pose() {
     plan.moves.forEach((m, i) => moving[i].mesh.setMatrixAt(moving[i].index, plan.brick(m, time, mat4)))
     pileMeshes.forEach((m) => { m.instanceMatrix.needsUpdate = true })
-    const visible = time > 0.05 && time < DURATION - 0.02
+    const visible = time > 0.05 && time < plan.duration - 0.02
     for (const { side, upper, fore, wrist, claw, vacuum, fingers } of arms) {
       const a = plan.arm(side, time)
       upper.visible = fore.visible = wrist.visible = visible
-      upper.position.set(side * plan.baseX, ELBOW_Y, plan.baseZ)
+      upper.position.set(side * plan.base.x, ELBOW_Y, plan.base.z)
       upper.rotation.y = a.shoulder
       upper.scale.setScalar(a.scale)
       fore.position.set(a.ex, ELBOW_Y, a.ez)
       fore.rotation.set(0, a.heading, -a.pitch)
       fore.scale.setScalar(a.scale)
-      wrist.position.set(a.x, a.y, a.z)
-      wrist.rotation.set(0, a.heading, TILT[tool])
-      for (const t of [claw, vacuum]) t.rotation.y = a.roll
+      wrist.quaternion.copy(a.q)
+      wrist.position.set(0, -TOOL, 0).applyQuaternion(a.q).add(mount.set(a.wx, a.wy, a.wz))
       claw.visible = tool === 'claw'
       vacuum.visible = tool === 'vacuum'
-      fingers.forEach((f) => { f.rotation.x = -a.open * 0.24 })
+      fingers.forEach((f) => { f.rotation.x = -a.open })
     }
   }
 
@@ -242,7 +243,7 @@ export async function createOpening(canvas: HTMLCanvasElement, look: LookName, t
     camera.updateProjectionMatrix()
 
     layBricks(pileZ)
-    plan.tool = tool
+    plan.setTool(tool)
     plan.setView(viewW / 2)
 
     // Studs only where the camera can see them
@@ -273,12 +274,12 @@ export async function createOpening(canvas: HTMLCanvasElement, look: LookName, t
   resize()
   return {
     /** Draw the scene at t seconds. */
-    seek(t: number) { time = Math.min(DURATION, Math.max(0, t)); pose(); render() },
+    seek(t: number) { time = Math.min(plan.duration, Math.max(0, t)); pose(); render() },
     /** Nudge the light, with x and y from -1 to 1. */
     light(x: number, y: number) { drift.set(x, y); render() },
     setLook(l: LookName) { look = l; paint(); render() },
-    setTool(t: ToolName) { tool = plan.tool = t; pose(); render() },
+    setTool(t: ToolName) { tool = t; plan.setTool(t); pose(); render() },
     resize,
-    plan: () => plan,
+    duration: () => plan.duration,
   }
 }

@@ -31,7 +31,7 @@
       <input id="scrub" type="range" min="0" max="7" step="0.01" value="0" aria-label="Time" />
     </label>
     <label>Speed
-      <select id="speed"><option value="0.25">0.25x</option><option value="0.5">0.5x</option><option value="1" selected>1x</option></select>
+      <select id="speed"><option value="0.25">0.25x</option><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option><option value="3">3x</option><option value="5">5x</option></select>
     </label>
     <label>Gripper
       <select id="tool"><option value="claw">Claw</option><option value="vacuum">Vacuum</option></select>
@@ -101,8 +101,9 @@
   const markSeen = () => { try { sessionStorage.setItem('opening-seen', '1') } catch { /* not important */ } }
 
   async function start() {
-    const { createOpening, DURATION } = await import('../../scripts/scene/opening.ts')
+    const { createOpening } = await import('../../scripts/scene/opening.ts')
     const scene = await createOpening(canvas, look.value as LookName, tool.value as ToolName, modelUrl)
+    const DURATION = scene.duration()
 
     scrub.max = String(DURATION)
     const seen = wasSeen()

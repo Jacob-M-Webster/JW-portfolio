@@ -35,7 +35,7 @@ STUD_R, STUD_H = 0.3, 0.21
 UPPER_L, FORE_L = 38.0, 30.0   # shoulder to elbow, elbow to wrist
 TOOL_L = 11.0           # wrist to the tip of either gripper
 BRICKS = {"brick_2x2": 2, "brick_2x4": 4, "brick_2x6": 6}
-PILE = {"brick_2x2": 84, "brick_2x4": 92, "brick_2x6": 84}
+SPARES = {"brick_2x2": 14, "brick_2x4": 26, "brick_2x6": 14}   # never picked, so they lie underneath
 
 COLORS = {
     "plastic": ((0.80, 0.08, 0.05), 0.32, 0.0),
@@ -327,11 +327,12 @@ def build_arm():
     # One finger, hinged at its origin. The site mirrors it for the other side.
     finger = Part("claw_finger")
     hinge = (1.9, 5.6)
-    side_view = [(0.84, 0.05), (1.12, 0.0), (1.5, 0.95), (1.98, 2.3), (2.34, 3.8), (2.5, 5.0), (2.4, 5.9),
-                 (1.9, 6.2), (1.35, 5.9), (1.3, 4.9), (1.5, 4.0), (1.42, 2.9), (1.1, 1.7), (0.84, 0.9)]
+    # The flat inner faces close on the sides of a brick, one unit either side of centre.
+    side_view = [(1.0, 0.0), (1.26, 0.0), (1.36, 1.0), (1.66, 2.3), (2.12, 3.8), (2.45, 5.0), (2.4, 5.9),
+                 (1.9, 6.2), (1.4, 5.9), (1.35, 4.9), (1.48, 4.0), (1.36, 2.9), (1.12, 1.9), (1.0, 1.35)]
     swept(finger, [(o - hinge[0], u - hinge[1]) for o, u in side_view], 0.8, "dark", taper=True)
-    pad = [(0.8, 0.06), (0.9, 0.06), (0.9, 0.95), (0.8, 0.95)]
-    swept(finger, [(o - hinge[0], u - hinge[1]) for o, u in pad], 0.34, "metal", bevel=0)
+    pad = [(0.985, 0.08), (1.05, 0.08), (1.05, 1.25), (0.985, 1.25)]
+    swept(finger, [(o - hinge[0], u - hinge[1]) for o, u in pad], 0.32, "metal", bevel=0)
 
     vacuum = Part("tool_vacuum")
     mount(vacuum)
@@ -348,14 +349,21 @@ def build_arm():
 def simulate_pile(bricks):
     """Drop loose bricks and keep where they come to rest."""
     sc, rng = bpy.context.scene, random.Random(11)
-    names = [n for n, c in PILE.items() for _ in range(c)]
-    rng.shuffle(names)
+    spares = [n for n, c in SPARES.items() for _ in range(c)]
+    rng.shuffle(spares)
+    # The arms can only take bricks with nothing on top. So the pile is laid in reverse: the
+    # last brick to be picked goes down first, each on its own arm's side.
+    with open(os.path.join(ROOT, "blender/queue.json")) as f:
+        queue = json.load(f)
+    settle, gap = 130, 9
+    frames = settle + gap * len(queue) + 70
     bpy.ops.rigidbody.world_add()
     world = sc.rigidbody_world
     world.collection = bpy.data.collections.new("pile")
     world.substeps_per_frame, world.solver_iterations = 10, 16
-    world.point_cache.frame_end = 420
-    sc.gravity = (0, 0, -40)
+    world.point_cache.frame_end = frames
+    sc.frame_end = frames
+    sc.gravity = (0, 0, -90)
 
     def body(ob, kind, **kw):
         world.collection.objects.link(ob)
@@ -376,28 +384,56 @@ def simulate_pile(bricks):
         body(ob, "PASSIVE", collision_shape="BOX", friction=0.9)
         walls.append(ob)
     loose = []
-    for i, name in enumerate(names):
-        ob = bpy.data.objects.new(f"loose_{i}", bricks[name].data)
-        x = max(-17, min(17, rng.gauss(0, 6)))
-        ob.location = (x, rng.uniform(-2, 2), 3 + i * 0.45)
-        ob.rotation_euler = (rng.gauss(0, 0.5), rng.gauss(0, 0.5), rng.uniform(0, math.tau))
+    def drop(name, x, y, z, tilt, turn):
+        ob = bpy.data.objects.new("loose", bricks[name].data)
+        ob.location = (x, y, z)
+        ob.rotation_euler = (rng.gauss(0, tilt), rng.gauss(0, tilt), rng.uniform(0, math.tau))
         sc.collection.objects.link(ob)
         body(ob, "ACTIVE", collision_shape="CONVEX_HULL", friction=0.75, restitution=0.0,
-             mass=0.5, linear_damping=0.08, angular_damping=0.25, collision_margin=0.0)
-        loose.append((name, ob))
-    for f in range(1, 421):
+             mass=0.5, linear_damping=0.08, angular_damping=0.7, collision_margin=0.0)
+        loose.append((name, ob, turn))
+        return ob
+
+    for i, name in enumerate(spares):
+        drop(name, max(-17, min(17, rng.gauss(0, 8))), rng.uniform(-4, 4), 3 + i * 0.5, 0.3, None)
+    recent = []
+    for k, (name, arm) in enumerate(reversed(queue)):
+        # Spread the drops out, so bricks land flat instead of tipping off each other.
+        spots = [(arm * rng.uniform(4, 18.5), rng.uniform(-5, 5)) for _ in range(40)]
+        x, y = max(spots, key=lambda s: min([math.dist(s, d) for d in recent[-22:]] + [99]))
+        recent.append((x, y))
+        ob = drop(name, x + 600, y + 40 * k, 9, 0.05, len(queue) - 1 - k)
+        # Wait far away, appear above the pile, then let go.
+        when = settle + gap * k
+        ob.rigid_body.kinematic = True
+        ob.keyframe_insert("location", frame=1)
+        ob.keyframe_insert("rigid_body.kinematic", frame=1)
+        ob.location = (x, y, 8.5)
+        ob.keyframe_insert("location", frame=when)
+        ob.keyframe_insert("rigid_body.kinematic", frame=when + 1)
+        ob.rigid_body.kinematic = False
+        ob.keyframe_insert("rigid_body.kinematic", frame=when + 2)
+        act = ob.animation_data.action
+        for layer in act.layers:
+            for strip in layer.strips:
+                for bag in strip.channelbags:
+                    for curve in bag.fcurves:
+                        for key in curve.keyframe_points:
+                            key.interpolation = "CONSTANT"
+    for f in range(1, frames + 1):
         sc.frame_set(f)
     deps, out = bpy.context.evaluated_depsgraph_get(), []
-    for name, ob in loose:
+    for name, ob, turn in loose:
         m = ob.evaluated_get(deps).matrix_world
         c, q = m.translation, m.to_quaternion()
         # to Y-up
-        if abs(c.x) > 22 or abs(c.y) > 8.2:
+        if abs(c.x) > 22 or abs(c.y) > 9:
             continue  # rolled too far away
         out.append({"t": name, "p": [round(v, 3) for v in (c.x, c.z, -c.y)],
-                    "q": [round(v, 4) for v in (q.x, q.z, -q.y, q.w)]})
+                    "q": [round(v, 4) for v in (q.x, q.z, -q.y, q.w)],
+                    **({} if turn is None else {"n": turn})})
     bpy.ops.rigidbody.world_remove()
-    for ob in [o for _, o in loose] + walls:
+    for ob in [o for _, o, _ in loose] + walls:
         bpy.data.objects.remove(ob)
     sc.frame_set(1)
     out.sort(key=lambda b: -b["p"][1])
@@ -425,6 +461,8 @@ def main():
         print(ob.name, len(ob.data.polygons), "faces")
     if pile:
         ys = [b["p"][1] for b in pile]
+        kept = {b["n"] for b in pile if "n" in b}
+        print("lost", [k for k in range(65) if k not in kept])
         print("pile", len(pile), "height", max(ys), "x", min(b["p"][0] for b in pile), max(b["p"][0] for b in pile))
     if "--blend" in sys.argv:
         for i, ob in enumerate(parts):   # lay the parts out so they are easy to find
