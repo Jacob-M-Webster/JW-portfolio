@@ -38,7 +38,18 @@ nine parts as glTF binary to `src/scripts/scene/opening.glb` with *Selected Obje
 
 ## Michelin
 
+The warehouse is a set of pictures: one unlit, plus one for the light over each pair of bays. Both screen shapes,
+`wide` and `tall`, are rendered separately.
+
+    blender -b -P blender/render_warehouse.py -- renders wide both 0.75 96
+    blender -b -P blender/render_warehouse.py -- renders tall both 1 80
+    python blender/pack_warehouse.py renders
+
+The last two numbers are size and quality. A graphics card is used automatically if there is one. For sharper
+pictures on a fast card, try `1 512` for wide and `1.4 512` for tall.
+
+The giant tire's tread is a small live model:
+
     blender -b -P blender/build_michelin.py
 
-Writes the small tire and one block of the giant tire's tread to `src/scripts/scene/michelin.glb`. If you change
-their size, update the numbers at the top of `src/scripts/scene/michelin.ts` too.
+If you change its size, update the numbers at the top of `src/scripts/scene/michelin.ts` too.

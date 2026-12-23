@@ -38,15 +38,3 @@ export const LOOKS: Record<LookName, Look> = {
     shell: '#d6d3cf', dark: '#1d1816', accent: '#e4482a', key: 2.6, fill: 0.34,
   },
 }
-
-/** Colors for the tire warehouse. */
-export const MICHELIN = {
-  post: '#1763cf',
-  beam: '#f25a08',
-  rubber: '#24272a',
-  groove: '#0d0f10',
-  off: '#1c2124',
-  checking: '#ffb020',
-  pass: '#35e07f',
-  scan: '#9dffc8',
-}

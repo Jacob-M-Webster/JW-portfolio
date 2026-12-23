@@ -1,28 +1,28 @@
-// The Michelin scene: a tire warehouse gets checked one tire at a time, then all at once.
+// The Michelin scene. A tire warehouse gets checked one bay at a time, then all at once.
 // Then a giant tire rolls across the screen and uncovers the page behind it.
+//
+// The warehouse is a Blender render (see blender/render_warehouse.py). The light from each pair
+// of bays is rendered separately, so the page can switch any of them on. The giant tire is live 3D.
 import * as THREE from 'three'
-import { TOOL, UPPER, blend, locate, solve, type Pose, type Rig } from './arm.ts'
-import { LOOKS, MICHELIN, type LookName } from './looks.ts'
-import { createStage, type ArmPose } from './stage.ts'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
+import { createView } from './stage.ts'
 
 // Sizes from blender/build_michelin.py
 const ROLL_R = 18, PITCHES = 36, TREAD_W = 12, TREAD_DEPTH = 0.9
-
-const COLS = 5, ROWS = 3, CELL_X = 8, CELL_Z = 10
-/** the slot the arm fills: column, row */
-const LAST = { c: 3, r: 2 }
+const BAYS = 10
 
 /** The story, in seconds */
-const CRAWL = { from: 0.5, each: 0.42, to: 2.65 }
-const SWEEP = { from: 3.05, to: 4.35 }
-const ROLL = { from: 5.05, to: 7.6 }
-const DURATION = 7.7
-const BY_HAND = 150, AUTOMATED = 3.5
+const BY_HAND = { from: 0.45, each: 0.6, bays: 4, clear: 2.8 }
+const ALL = { from: 3.15, each: 0.1, to: 4.3 }
+const ROLL = { from: 4.95, to: 6.65 }
+const DURATION = 6.7
+const SLOW = 150, FAST = 3.5
 
 const clamp = (v: number) => Math.min(1, Math.max(0, v))
-const smooth = (v: number) => { v = clamp(v); return v * v * v * (v * (v * 6 - 15) + 10) }
-const mix = (a: number, b: number, t: number) => a + (b - a) * t
-const slot = (c: number, r: number) => ({ x: (c - (COLS - 1) / 2) * CELL_X, z: (r - (ROWS - 1) / 2) * CELL_Z })
+const smooth = (v: number) => { v = clamp(v); return v * v * (3 - 2 * v) }
+/** A light coming on: a quick stutter, then steady. */
+const flicker = (s: number) => (s < 0 ? 0 : s < 0.05 ? 0.7 : s < 0.1 ? 0.15 : 0.55 + 0.45 * smooth((s - 0.1) / 0.18))
 
 export interface MichelinState {
   /** minutes to show on the counter */
@@ -34,251 +34,192 @@ export interface MichelinState {
   front: number
 }
 
-export async function createMichelin(canvas: HTMLCanvasElement, look: LookName, sources: (string | ArrayBuffer)[], tell: (s: MichelinState) => void) {
-  const stage = await createStage(canvas, look, sources)
-  const { root, camera, geometry, parts, plastic } = stage
-  const mat4 = new THREE.Matrix4()
-  const color = new THREE.Color()
+export interface Warehouse {
+  /** the unlit picture, and the sheet of lights */
+  picture: string
+  lights: string
+}
+export interface MichelinFiles {
+  tread: string | ArrayBuffer
+  wide: Warehouse
+  tall: Warehouse
+}
 
-  // Everything in the warehouse moves together when the window changes shape.
-  const store = new THREE.Group()
-  root.add(store)
-  parts.rubber.color.set(MICHELIN.rubber)
-  parts.rubber.roughness = 0.62
+/** How each shape's picture is laid out: proportions, and columns in its sheet of lights */
+const SHAPES = { wide: { aspect: 16 / 9, columns: 2 }, tall: { aspect: 9 / 16, columns: 5 } }
 
-  // Racks: posts with beams between them
-  const racks: { type: string; x: number; y: number; z: number; color: string }[] = []
-  for (let line = 0; line <= ROWS; line++) {
-    const z = (line - ROWS / 2) * CELL_Z
-    for (let c = 0; c <= COLS; c++) {
-      for (let y = 0; y < 3; y++) racks.push({ type: 'brick_2x2', x: (c - COLS / 2) * CELL_X, y: y * 1.2, z, color: MICHELIN.post })
-    }
-    for (let c = 0; c < COLS; c++) {
-      for (let y = 0; y < 2; y++) racks.push({ type: 'brick_2x6', x: slot(c, 0).x, y: y * 1.2, z, color: MICHELIN.beam })
-    }
+export async function createMichelin(canvas: HTMLCanvasElement, files: MichelinFiles, tell: (s: MichelinState) => void) {
+  const view = createView(canvas)
+  const { renderer, scene, camera, key } = view
+  renderer.autoClear = false
+  key.intensity = 3.2
+  scene.environmentIntensity = 0.5
+
+  // The warehouse, drawn behind everything
+  const picture = async (url: string) => {
+    const t = await new THREE.TextureLoader().loadAsync(url)
+    t.colorSpace = THREE.SRGBColorSpace
+    t.generateMipmaps = false
+    t.minFilter = THREE.LinearFilter
+    return t
   }
-  for (const type of ['brick_2x2', 'brick_2x6']) {
-    const mine = racks.filter((b) => b.type === type)
-    const mesh = new THREE.InstancedMesh(geometry[type], plastic, mine.length)
-    mine.forEach((b, i) => {
-      mesh.setMatrixAt(i, mat4.makeTranslation(b.x, b.y, b.z))
-      mesh.setColorAt(i, color.set(b.color))
-    })
-    mesh.castShadow = mesh.receiveShadow = true
-    store.add(mesh)
+  const uniforms = {
+    picture: { value: null as THREE.Texture | null },
+    lights: { value: null as THREE.Texture | null },
+    columns: { value: 2 },
+    cover: { value: new THREE.Vector2(1, 1) },
+    zoom: { value: 1 },
+    front: { value: -1 },
+    on: { value: Array.from({ length: BAYS }, () => new THREE.Vector2()) },
   }
+  const room = new THREE.Scene()
+  const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
+  room.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+    uniforms,
+    depthTest: false,
+    depthWrite: false,
+    vertexShader: 'varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: `
+      varying vec2 at;
+      uniform sampler2D picture, lights;
+      uniform vec2 cover;
+      uniform float columns, zoom, front;
+      uniform vec2 on[${BAYS}];
+      void main() {
+        // Fill the screen, creeping toward the far end of the aisle
+        vec2 end = vec2(0.5, 0.68);
+        // On short, wide windows, lose floor rather than the checks along the top
+        vec2 p = vec2((at.x - 0.5) * cover.x + 0.5, at.y * cover.y + (1.0 - cover.y) * 0.94);
+        p = (p - end) / zoom + end;
+        vec3 color = texture2D(picture, p).rgb;
+        vec3 spill = vec3(0.0);
+        float right = smoothstep(0.46, 0.54, p.x);
+        float rows = ${BAYS}.0 / columns;
+        for (int i = 0; i < ${BAYS}; i++) {
+          float strength = mix(on[i].x, on[i].y, right);
+          float n = float(i);
+          vec2 cell = vec2(mod(n, columns), rows - 1.0 - floor(n / columns));
+          spill += strength * texture2D(lights, (cell + clamp(p, 0.002, 0.998)) / vec2(columns, rows)).rgb;
+        }
+        color += spill * vec3(0.62, 0.8, 0.42);
+        // Keep the floor dark enough to read white text on
+        color *= mix(0.34, 1.0, smoothstep(0.0, 0.42, at.y));
+        // Shade ahead of the tire
+        color *= mix(0.25, 1.0, smoothstep(0.0, 0.22, at.x - front));
+        gl_FragColor = vec4(color, 1.0);
+        #include <colorspace_fragment>
+      }`,
+  })))
+  room.children[0].frustumCulled = false
 
-  // Tires, each with a status light in the middle and a soft glow above it
-  const cells = Array.from({ length: COLS * ROWS }, (_, i) => ({ c: i % COLS, r: Math.floor(i / COLS), ...slot(i % COLS, Math.floor(i / COLS)) }))
-  const last = cells.findIndex((s) => s.c === LAST.c && s.r === LAST.r)
-  const tires = new THREE.InstancedMesh(geometry.tire, parts.rubber, cells.length)
-  tires.castShadow = tires.receiveShadow = true
-  tires.frustumCulled = false
-  const lamps = new THREE.InstancedMesh(new THREE.CylinderGeometry(1.2, 1.3, 0.3, 32).translate(0, 0.25, 0), new THREE.MeshBasicMaterial({ toneMapped: false }), cells.length)
-  const glows = new THREE.InstancedMesh(new THREE.PlaneGeometry(13, 13).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ map: fade('radial'), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false }), cells.length)
-  cells.forEach((s, i) => {
-    tires.setMatrixAt(i, mat4.makeRotationY(i * 1.7).setPosition(s.x, 0.22, s.z))
-    lamps.setMatrixAt(i, mat4.makeTranslation(s.x, 0, s.z))
-    glows.setMatrixAt(i, mat4.makeTranslation(s.x, 4, s.z))
-  })
-  store.add(tires, lamps, glows)
-
-  // The scan: a bright line with light spilling either side
-  const beamMat = new THREE.MeshBasicMaterial({ map: fade('line'), color: MICHELIN.scan, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false })
-  const beam = new THREE.Mesh(new THREE.PlaneGeometry(11, ROWS * CELL_Z + 14).rotateX(-Math.PI / 2), beamMat)
-  beam.position.y = 5
-  store.add(beam)
+  const loaded = new Map<string, Promise<THREE.Texture[]>>()
+  let shape: keyof typeof SHAPES | null = null
+  async function choose(next: keyof typeof SHAPES) {
+    if (shape === next) return
+    shape = next
+    if (!loaded.has(next)) loaded.set(next, Promise.all([picture(files[next].picture), picture(files[next].lights)]))
+    const [base, lights] = await loaded.get(next)!
+    if (shape !== next) return // the window changed shape again while loading
+    uniforms.picture.value = base
+    uniforms.lights.value = lights
+    uniforms.columns.value = SHAPES[next].columns
+    frame()
+  }
 
   // The giant tire: a dark core wrapped in tread
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+  const model = (await (typeof files.tread === 'string' ? loader.loadAsync(files.tread) : loader.parseAsync(files.tread, ''))).scene
+  const block = model.getObjectByName('tread') as THREE.Mesh
+  block.updateWorldMatrix(true, false)
+  const rubber = block.material as THREE.MeshStandardMaterial
+  rubber.color.set('#24272a')
+  rubber.roughness = 0.62
+  rubber.vertexColors = true
   const roller = new THREE.Group()
-  root.add(roller)
-  const core = new THREE.Mesh(new THREE.CylinderGeometry(ROLL_R - TREAD_DEPTH, ROLL_R - TREAD_DEPTH, 1, 72).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: MICHELIN.groove, roughness: 0.9 }))
-  core.castShadow = true
+  scene.add(roller)
+  const core = new THREE.Mesh(
+    new THREE.CylinderGeometry(ROLL_R - TREAD_DEPTH, ROLL_R - TREAD_DEPTH, 1, 72).rotateX(Math.PI / 2),
+    new THREE.MeshStandardMaterial({ color: '#0d0f10', roughness: 0.9 }))
+  core.receiveShadow = true
   roller.add(core)
   let tread: THREE.InstancedMesh | null = null
-
-  // One arm, coming in from the right
-  const arm = stage.createArm()
-  const rig: Rig = { side: 1, baseX: slot(LAST.c, 0).x + 36, baseZ: -8, elbowY: 27, scale: 1 }
-  const lean = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.2)
-  const toolAt = (heading: number) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), heading).multiply(lean)
-  const GRIP_Y = 0.8
-  interface Stop { pose: Pose; wrist: THREE.Vector3 }
-  /** Arm position that puts the claw's tip at a point. The tool follows the forearm, so settle in a few steps. */
-  const reach = (x: number, y: number, z: number): Stop => {
-    let heading = Math.PI, wrist = new THREE.Vector3(), pose: Pose = { shoulder: 0, elbow: 0 }
-    for (let i = 0; i < 12; i++) {
-      wrist = new THREE.Vector3(0, TOOL, 0).applyQuaternion(toolAt(heading)).add(new THREE.Vector3(x, y, z))
-      pose = solve(rig, wrist.x, wrist.y, wrist.z)
-      heading = pose.shoulder + pose.elbow
-    }
-    return { pose, wrist }
-  }
-  const target = slot(LAST.c, LAST.r)
-  const down = reach(target.x, 0.22 + GRIP_Y, target.z)
-  const away = reach(rig.baseX - 12, 9, -40)
-  let shoulderX = rig.baseX
-
-  function armAt(t: number): ArmPose & { tip: THREE.Vector3; holding: boolean } {
-    const arriving = t < 1.5
-    const u = arriving ? clamp((t + 0.15) / 1.5) : clamp((t - 1.62) / 1.05)
-    const [a, b] = arriving ? [away, down] : [down, away]
-    const swing = arriving ? smooth(u / 0.72) : smooth((u - 0.25) / 0.75)
-    const high = away.wrist.y
-    const y = arriving ? mix(high, b.wrist.y, smooth((u - 0.6) / 0.4)) : mix(a.wrist.y, high, smooth(u / 0.4))
-    const level = locate(rig, blend(a.pose, b.pose, swing), mix(a.wrist.y, b.wrist.y, swing))
-    const pose = solve(rig, level.wx, y, level.wz)
-    const at = locate(rig, pose, y)
-    const q = toolAt(at.heading)
-    const shoulder = Math.atan2(rig.baseZ - at.ez, at.ex - shoulderX)
-    // The claw holds a tire from the inside, by pushing its fingers outward.
-    const open = arriving ? 0.115 : mix(0.115, 0.02, smooth((t - 1.5) / 0.12))
-    return {
-      ...at, rig, shoulder, q, open, holding: arriving,
-      sx: at.ex - UPPER * Math.cos(shoulder), sz: at.ez + UPPER * Math.sin(shoulder),
-      tip: new THREE.Vector3(0, -TOOL, 0).applyQuaternion(q).add(new THREE.Vector3(at.wx, at.wy, at.wz)),
-    }
-  }
 
   let time = 0
   let half = 46
 
-  /** Color of each status light, and how strongly it glows. */
-  function status(i: number): [string, number] {
-    const s = cells[i]
-    if (time < SWEEP.from) {
-      const clear = 1 - smooth((time - CRAWL.to) / 0.25)
-      const turn = (time - CRAWL.from) / CRAWL.each - i
-      if (turn < 0 || time >= CRAWL.to + 0.25) return [MICHELIN.off, 0]
-      if (turn < 0.75) return [MICHELIN.checking, 0.55 * clear]
-      return [clear > 0.5 ? MICHELIN.pass : MICHELIN.off, 0.45 * clear]
-    }
-    const since = (sweepX() - s.x) / 6
-    if (since < 0) return [MICHELIN.off, 0]
-    return [MICHELIN.pass, 0.45 + 0.55 * (1 - clamp(since))]
-  }
-  const sweepX = () => mix(-27, 27, (time - SWEEP.from) / (SWEEP.to - SWEEP.from))
-
   function pose() {
-    const a = armAt(time)
-    if (time < 2.68) arm.set(a, 'claw')
-    else arm.hide()
-    const s = cells[last]
-    tires.setMatrixAt(last, a.holding
-      ? mat4.makeRotationY(a.heading).setPosition(a.tip.x, a.tip.y - GRIP_Y, a.tip.z)
-      : mat4.makeRotationY(down.pose.shoulder + down.pose.elbow).setPosition(s.x, 0.22, s.z))
-    tires.instanceMatrix.needsUpdate = true
-
-    cells.forEach((_, i) => {
-      const [name, strength] = status(i)
-      lamps.setColorAt(i, color.set(name))
-      glows.setColorAt(i, color.set(name).multiplyScalar(strength))
+    uniforms.on.value.forEach((side, i) => {
+      const lit = (n: number) => {
+        // By hand: near left, near right, next left, and so on. Then every bay, front to back.
+        const manual = n < BY_HAND.bays ? flicker(time - BY_HAND.from - n * BY_HAND.each) * (1 - smooth((time - BY_HAND.clear) / 0.2)) : 0
+        return Math.max(manual, flicker(time - ALL.from - i * ALL.each))
+      }
+      side.set(lit(i * 2), lit(i * 2 + 1))
     })
-    lamps.instanceColor!.needsUpdate = glows.instanceColor!.needsUpdate = true
+    uniforms.zoom.value = 1.02 + 0.07 * smooth(time / DURATION)
 
-    const sweeping = time > SWEEP.from && time < SWEEP.to
-    beam.visible = sweeping
-    beam.position.x = sweepX()
-
-    // It turns exactly as far as it travels.
+    // The tire rolls along the screen, not the floor: the tread facing us stays put as it passes.
     const from = -half - ROLL_R * 1.5, to = half + ROLL_R * 2.1
-    const u = clamp((time - ROLL.from) / (ROLL.to - ROLL.from))
-    const x = mix(from, to, u)
-    roller.visible = time > ROLL.from
+    const x = from + (to - from) * clamp((time - ROLL.from) / (ROLL.to - ROLL.from))
+    const rolling = time > ROLL.from
+    roller.visible = rolling
     roller.position.set(x, ROLL_R, camera.position.z)
-    roller.rotation.z = -(x - from) / ROLL_R
+    roller.rotation.z = (x - from) / ROLL_R
 
     // Both edges of the tire, as the camera sees them. The page shows up to the left one.
     const h = camera.position.y
     const middle = Math.atan2(x, h - ROLL_R), away = Math.hypot(x, h - ROLL_R)
-    const edge = (side: number, radius: number) => clamp((h * Math.tan(middle + side * Math.asin(radius / away))) / half / 2 + 0.5)
-    const rolling = time > ROLL.from
-    const p = clamp((time - SWEEP.from) / (SWEEP.to - SWEEP.from))
+    const edge = (side: number, radius: number) => (h * Math.tan(middle + side * Math.asin(radius / away))) / half / 2 + 0.5
+    uniforms.front.value = rolling ? edge(1, ROLL_R) : -1
     tell({
-      minutes: BY_HAND * (AUTOMATED / BY_HAND) ** p,
-      automated: time >= SWEEP.from - 0.2,
-      uncovered: time >= DURATION ? 1 : rolling ? edge(-1, ROLL_R - 0.25) : 0,
-      front: rolling ? edge(1, ROLL_R) : 0,
+      minutes: SLOW * (FAST / SLOW) ** clamp((time - ALL.from) / (ALL.to - ALL.from)),
+      automated: time >= ALL.from - 0.1,
+      uncovered: time >= DURATION ? 1 : rolling ? clamp(edge(-1, ROLL_R - 0.25)) : 0,
+      front: rolling ? clamp(edge(1, ROLL_R)) : 0,
     })
   }
 
-  /** Where the racks sit, so the page can put its text beside or below them. */
-  let layout = { wide: true, below: 0 }
+  function frame() {
+    pose()
+    // Nothing left to see once the page is uncovered.
+    if (time >= DURATION || !uniforms.picture.value) return
+    renderer.clear()
+    renderer.render(room, flat)
+    if (roller.visible) view.render()
+  }
 
   function resize() {
-    if (!stage.fit()) return false
-    const wide = camera.aspect > 1.5
-    const viewH = wide ? 50 : Math.max(62, 47 / camera.aspect)
-    // Tall screens center the racks and the counter below them together.
-    const top = wide ? -25 : -16 - (viewH - 54) / 2
-    half = (viewH * camera.aspect) / 2
-    store.position.x = wide ? Math.min(half - 25, 17) : 0
-    shoulderX = Math.max(rig.baseX, half + 12 - store.position.x)
-    stage.setFrame({ viewH, top, aimZ: top + viewH / 2 })
+    if (!view.fit()) return Promise.resolve()
+    const next = camera.aspect > 1 ? 'wide' : 'tall'
+    const ratio = camera.aspect / SHAPES[next].aspect
+    uniforms.cover.value.set(Math.min(1, ratio), Math.min(1, 1 / ratio))
 
-    // Long enough that its shadow reaches past the top of the screen too
-    const length = 2 * Math.ceil((viewH + 80) / TREAD_W / 2) * TREAD_W
+    // The tire always fills the screen from top to bottom.
+    const viewH = Math.max(50, 47 / camera.aspect)
+    half = (viewH * camera.aspect) / 2
+    view.look(viewH, -viewH / 2)
+    view.light(viewH, -viewH / 2, 0)
+    const length = 2 * Math.ceil((viewH + 8) / TREAD_W / 2) * TREAD_W
     core.scale.z = length
     if (tread) { roller.remove(tread); tread.dispose() }
-    tread = new THREE.InstancedMesh(geometry.tread, parts.rubber, PITCHES * (length / TREAD_W))
+    tread = new THREE.InstancedMesh(block.geometry, rubber, PITCHES * (length / TREAD_W))
+    const place = new THREE.Matrix4()
     let i = 0
     for (let k = 0; k < PITCHES; k++) for (let z = -length / 2 + TREAD_W / 2; z < length / 2; z += TREAD_W) {
-      tread.setMatrixAt(i++, mat4.makeRotationZ((k / PITCHES) * Math.PI * 2).multiply(new THREE.Matrix4().makeTranslation(0, ROLL_R - TREAD_DEPTH, z)))
+      tread.setMatrixAt(i++, place.makeRotationZ((k / PITCHES) * Math.PI * 2)
+        .multiply(new THREE.Matrix4().makeTranslation(0, ROLL_R - TREAD_DEPTH, z)).multiply(block.matrixWorld))
     }
     tread.castShadow = tread.receiveShadow = true
     tread.frustumCulled = false
     roller.add(tread)
-
-    layout = { wide, below: (18.5 - top) / viewH }
-    pose()
-    stage.render()
-    return true
+    frame()
+    return choose(next)
   }
 
-  function paint() {
-    stage.paint(look)
-    parts.shell.color.set(LOOKS[look].shell)
-  }
-  // The arm is drawn in the warehouse's space, so it lines up with the racks.
-  store.add(arm.group)
-  paint()
-  resize()
+  await resize()
   return {
-    seek(t: number) {
-      time = Math.min(DURATION, Math.max(0, t))
-      pose()
-      // Nothing left to see once the page is uncovered.
-      if (time < DURATION) stage.render()
-    },
+    seek(t: number) { time = Math.min(DURATION, Math.max(0, t)); frame() },
     duration: () => DURATION,
-    layout: () => layout,
     resize,
   }
-}
-
-/** Small gradient images for the glows and the scan line. */
-function fade(kind: 'radial' | 'line') {
-  const c = document.createElement('canvas')
-  c.width = c.height = 128
-  const g = c.getContext('2d')!
-  const grad = kind === 'radial' ? g.createRadialGradient(64, 64, 0, 64, 64, 64) : g.createLinearGradient(0, 0, 128, 0)
-  const stops: [number, number][] = kind === 'radial'
-    ? [[0, 0.8], [0.25, 0.35], [0.6, 0.08], [1, 0]]
-    : [[0, 0], [0.3, 0.05], [0.6, 0.22], [0.78, 0.5], [0.83, 1], [0.87, 1], [0.92, 0.2], [1, 0]]
-  // Additive light, so brightness goes in the color rather than the transparency.
-  stops.forEach(([at, v]) => grad.addColorStop(at, `rgb(${v * 255} ${v * 255} ${v * 255})`))
-  g.fillStyle = grad
-  g.fillRect(0, 0, 128, 128)
-  if (kind === 'line') {
-    // Soften both ends of the line
-    const ends = g.createLinearGradient(0, 0, 0, 128)
-    ;([[0, 0], [0.12, 255], [0.88, 255], [1, 0]] as const).forEach(([at, v]) => ends.addColorStop(at, `rgb(${v} ${v} ${v})`))
-    g.globalCompositeOperation = 'multiply'
-    g.fillStyle = ends
-    g.fillRect(0, 0, 128, 128)
-  }
-  const t = new THREE.CanvasTexture(c)
-  t.colorSpace = THREE.SRGBColorSpace
-  return t
 }

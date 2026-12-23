@@ -20,6 +20,77 @@ function unpack(source: THREE.BufferGeometry) {
   return g
 }
 
+/** A renderer with studio lighting, for looking straight down at a scene. */
+export function createView(canvas: HTMLCanvasElement) {
+  const small = Math.min(window.innerWidth, window.innerHeight) < 600
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = THREE.PCFShadowMap
+  renderer.toneMapping = THREE.NeutralToneMapping
+
+  const scene = new THREE.Scene()
+  const pmrem = new THREE.PMREMGenerator(renderer)
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.05).texture
+  pmrem.dispose()
+  // Turn the studio so its bright ceiling isn't mirrored straight back at an overhead camera.
+  scene.environmentRotation.set(Math.PI * 0.42, 0, 0.5)
+
+  const key = new THREE.DirectionalLight('#fff4e6', 3)
+  key.castShadow = true
+  key.shadow.mapSize.setScalar(small ? 2048 : 4096)
+  key.shadow.radius = 3
+  key.shadow.bias = -0.0004
+  key.shadow.normalBias = 0.03
+  scene.add(key, key.target)
+
+  const camera = new THREE.PerspectiveCamera(FOV, 1, 10, 600)
+  /** Match the canvas to its size on the page. Returns false if it isn't showing. */
+  function fit() {
+    const w = canvas.clientWidth, h = canvas.clientHeight
+    if (!w || !h) return false
+    renderer.setSize(w, h, false)
+    camera.aspect = w / h
+    return true
+  }
+
+  /** Look down so viewH studs fit the screen's height, starting from `top`. */
+  function look(viewH: number, top: number) {
+    const dist = viewH / 2 / Math.tan(THREE.MathUtils.degToRad(FOV / 2))
+    camera.position.set(0, dist, top + viewH / 2)
+    camera.up.set(0, 0, -1)
+    camera.lookAt(0, 0, top + viewH / 2)
+    camera.updateProjectionMatrix()
+  }
+
+  /** Light a view, aiming at aimZ, with shadows fitted to exactly what is on screen. */
+  function light(viewH: number, top: number, aimZ: number) {
+    const viewW = viewH * camera.aspect
+    key.target.position.set(0, 0, aimZ)
+    // Fit the shadow area to exactly what is on screen, as seen from the light.
+    const cam = key.shadow.camera
+    const eye = new THREE.Matrix4().lookAt(LIGHT, new THREE.Vector3(), new THREE.Vector3(0, 1, 0)).invert()
+    const box = new THREE.Box3()
+    for (const x of [-viewW / 2 - 2, viewW / 2 + 2]) for (const z of [top - 2, top + viewH + 2]) for (const y of [0, 34]) {
+      box.expandByPoint(new THREE.Vector3(x, y, z).sub(key.target.position).applyMatrix4(eye))
+    }
+    Object.assign(cam, { left: box.min.x, right: box.max.x, bottom: box.min.y, top: box.max.y, near: 1, far: 220 })
+    cam.updateProjectionMatrix()
+  }
+
+  function render(drift?: THREE.Vector2) {
+    key.position.copy(LIGHT)
+    if (drift) {
+      key.position.x += drift.x * 18
+      key.position.z += drift.y * 18
+    }
+    key.position.add(key.target.position)
+    renderer.render(scene, camera)
+  }
+
+  return { renderer, scene, camera, key, fit, look, light, render }
+}
+
 /** Everything needed to draw an arm in one position. */
 export interface ArmPose {
   rig: Rig
@@ -47,29 +118,8 @@ export async function createStage(canvas: HTMLCanvasElement, look: LookName, sou
   const models = await Promise.all(sources.map(async (source) =>
     (await (typeof source === 'string' ? loader.loadAsync(source) : loader.parseAsync(source, ''))).scene))
 
-  const small = Math.min(window.innerWidth, window.innerHeight) < 600
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
-  renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = THREE.PCFShadowMap
-  renderer.toneMapping = THREE.NeutralToneMapping
-
-  const scene = new THREE.Scene()
-  const pmrem = new THREE.PMREMGenerator(renderer)
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.05).texture
-  pmrem.dispose()
-  // Turn the studio so its bright ceiling isn't mirrored straight back at an overhead camera.
-  scene.environmentRotation.set(Math.PI * 0.42, 0, 0.5)
-
-  const key = new THREE.DirectionalLight('#fff4e6', 3)
-  key.castShadow = true
-  key.shadow.mapSize.setScalar(small ? 2048 : 4096)
-  key.shadow.radius = 3
-  key.shadow.bias = -0.0004
-  key.shadow.normalBias = 0.03
-  scene.add(key, key.target)
-
-  const camera = new THREE.PerspectiveCamera(FOV, 1, 10, 600)
+  const view = createView(canvas)
+  const { scene, camera, key } = view
   const root = new THREE.Group()
   scene.add(root)
 
@@ -159,22 +209,10 @@ export async function createStage(canvas: HTMLCanvasElement, look: LookName, sou
     }
   }
 
-  function render() {
-    key.position.copy(LIGHT)
-    key.position.x += drift.x * 18
-    key.position.z += drift.y * 18
-    key.position.add(key.target.position)
-    renderer.render(scene, camera)
-  }
-
   /** Point the camera and lights at a new frame, and lay the studs it can see. */
   function setFrame({ viewH, top, aimZ }: Frame) {
     const viewW = viewH * camera.aspect
-    const dist = viewH / 2 / Math.tan(THREE.MathUtils.degToRad(FOV / 2))
-    camera.position.set(0, dist, top + viewH / 2)
-    camera.up.set(0, 0, -1)
-    camera.lookAt(0, 0, top + viewH / 2)
-    camera.updateProjectionMatrix()
+    view.look(viewH, top)
 
     // Studs only where the camera can see them
     const cols = Math.ceil(viewW / 2) + 2
@@ -187,27 +225,13 @@ export async function createStage(canvas: HTMLCanvasElement, look: LookName, sou
     studs.frustumCulled = false
     root.add(studs)
 
-    key.target.position.set(0, 0, aimZ)
-    // Fit the shadow area to exactly what is on screen, as seen from the light.
-    const cam = key.shadow.camera
-    const eye = new THREE.Matrix4().lookAt(LIGHT, new THREE.Vector3(), new THREE.Vector3(0, 1, 0)).invert()
-    const box = new THREE.Box3()
-    for (const x of [-viewW / 2 - 2, viewW / 2 + 2]) for (const z of [top - 2, top + viewH + 2]) for (const y of [0, 34]) {
-      box.expandByPoint(new THREE.Vector3(x, y, z).sub(key.target.position).applyMatrix4(eye))
-    }
-    Object.assign(cam, { left: box.min.x, right: box.max.x, bottom: box.min.y, top: box.max.y, near: 1, far: 220 })
-    cam.updateProjectionMatrix()
-  }
-
-  /** Match the canvas to its size on the page. Returns false if it isn't showing. */
-  function fit() {
-    const w = canvas.clientWidth, h = canvas.clientHeight
-    if (!w || !h) return false
-    renderer.setSize(w, h, false)
-    camera.aspect = w / h
-    return true
+    view.light(viewH, top, aimZ)
   }
 
   paint(look)
-  return { scene, root, camera, renderer, plastic, parts, geometry, createArm, paint, render, setFrame, fit, drift }
+  return {
+    scene, root, camera, plastic, parts, geometry, createArm, paint, setFrame, drift,
+    fit: view.fit,
+    render: () => view.render(drift),
+  }
 }
