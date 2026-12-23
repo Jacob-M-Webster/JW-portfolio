@@ -15,13 +15,6 @@
   <section class="opening" id="opening">
     <canvas id="scene" aria-hidden="true"></canvas>
     <h1 class="name">Jacob Webster</h1>
-    <nav aria-label="Primary">
-      <a href="/#projects">Work</a>
-      <a href="/#about">About</a>
-      <a href="/Jacob_Webster_Resume.pdf">Resume</a>
-      <a href="/#contact">Contact</a>
-    </nav>
-    <p class="tagline">Software engineer. I build things that work out what&rsquo;s going on around them.</p>
   </section>
 
   <aside class="lab" aria-label="Review controls">
@@ -44,9 +37,9 @@
 </html>
 
 <style is:global>
-  :root { --plate: #b4bcc1; --ink: #14181b; --chip: #ffffffe6; }
-  [data-look='multicolor'], [data-look='workshop'] { --plate: #3a4247; --ink: #f1eee4; --chip: #14181be6; }
-  [data-look='mono'] { --plate: #c23a1f; --ink: #14100e; --chip: #fff4eee6; }
+  :root { --plate: #b4bcc1; --ink: #14181b; }
+  [data-look='multicolor'], [data-look='workshop'] { --plate: #3a4247; --ink: #f1eee4; }
+  [data-look='mono'] { --plate: #c23a1f; --ink: #14100e; }
   * { box-sizing: border-box; margin: 0; }
   body { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100vh; height: 100svh; background: var(--plate); color: var(--ink); font: 500 16px/1.4 'Helvetica Neue', Arial, sans-serif; }
   .opening { position: relative; overflow: hidden; }
@@ -58,11 +51,7 @@
     font-size: clamp(48px, 13vw, 190px); line-height: .95; font-weight: 800; letter-spacing: -.03em; }
   .ready .name { clip-path: inset(50%); }
 
-  nav { position: absolute; top: 16px; right: 16px; display: flex; background: var(--chip); border-radius: 6px; }
-  nav a { padding: 11px 14px; color: inherit; text-decoration: none; }
-  nav a:hover { text-decoration: underline; text-underline-offset: 4px; }
   :focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
-  .tagline { position: absolute; left: 16px; bottom: 16px; max-width: 34ch; padding: 11px 14px; background: var(--chip); border-radius: 6px; }
 
   [hidden] { display: none !important; }
   .lab { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center;
@@ -72,10 +61,7 @@
   .time { flex: 1 1 180px; display: flex; gap: 10px; align-items: center; font-variant-numeric: tabular-nums; }
   .time input { flex: 1; min-width: 0; }
   @media (max-width: 640px) {
-    nav { left: 16px; justify-content: space-between; }
-    nav a { padding: 11px 12px; }
     .name { top: 38%; }
-    .tagline { top: 44%; bottom: auto; right: 16px; }
   }
 </style>
 
@@ -83,89 +69,38 @@
   import type { LookName, ToolName } from '../../scripts/scene/opening.ts'
   import modelUrl from '../../scripts/scene/opening.glb?url'
 
+  import { createPlayer } from '../../scripts/player.ts'
+
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
   const stage = $('opening')
   const canvas = $<HTMLCanvasElement>('scene')
-  const scrub = $<HTMLInputElement>('scrub')
   const look = $<HTMLSelectElement>('look')
   const tool = $<HTMLSelectElement>('tool')
   const params = new URLSearchParams(location.search)
-  const still = matchMedia('(prefers-reduced-motion: reduce)')
 
   if (params.has('look')) look.value = params.get('look')!
   if (params.has('tool')) tool.value = params.get('tool')!
   document.documentElement.dataset.look = look.value
 
-  // Storage can be blocked, in which case the scene simply plays every time.
-  const wasSeen = () => { try { return sessionStorage.getItem('opening-seen') } catch { return null } }
-  const markSeen = () => { try { sessionStorage.setItem('opening-seen', '1') } catch { /* not important */ } }
-
   async function start() {
     const { createOpening } = await import('../../scripts/scene/opening.ts')
     const scene = await createOpening(canvas, look.value as LookName, tool.value as ToolName, modelUrl)
-    const DURATION = scene.duration()
-
-    scrub.max = String(DURATION)
-    const seen = wasSeen()
-    let time = params.has('t') ? Number(params.get('t')) : still.matches || seen ? DURATION : 0
-    let playing = !params.has('t') && time < DURATION
-    let last = 0
-    let visible = true
-
-    const show = () => {
-      scene.seek(time)
-      scrub.value = String(time)
-      $('clock').textContent = `${time.toFixed(2)}s`
-      $('play').textContent = playing ? 'Pause' : 'Play'
-    }
-    const tick = (now: number) => {
-      if (!playing || !visible) return
-      // Cap the step so a slow frame slows the scene down instead of skipping it.
-      time = Math.min(DURATION, time + Math.min(0.05, Math.max(0, now - last) / 1000) * Number($<HTMLSelectElement>('speed').value))
-      last = now
-      if (time >= DURATION) { playing = false; markSeen() }
-      show()
-      if (playing) requestAnimationFrame(tick)
-    }
-    const run = () => { last = performance.now(); requestAnimationFrame(tick) }
-    const play = (from = time) => {
-      const wasPlaying = playing
-      time = from >= DURATION ? 0 : from
-      playing = true
-      if (!wasPlaying) run()
-    }
-    const finish = () => { if (playing) { playing = false; time = DURATION; markSeen(); show() } }
-
-    show()
+    const player = createPlayer(scene, stage, 'opening')
     stage.classList.add('ready')
-    if (playing) run()
 
-    $('play').onclick = () => { if (playing) { playing = false; show() } else play() }
-    $('replay').onclick = () => play(0)
-    scrub.oninput = () => { playing = false; time = Number(scrub.value); show() }
     tool.onchange = () => scene.setTool(tool.value as ToolName)
     look.onchange = () => { document.documentElement.dataset.look = look.value; scene.setLook(look.value as LookName) }
 
-    // Anyone in a hurry can skip straight to the finished name.
-    canvas.onclick = finish
-    addEventListener('wheel', finish, { passive: true })
-    addEventListener('touchmove', (e) => { if (e.target === canvas) finish() }, { passive: true })
-
     let queued = false
     stage.addEventListener('pointermove', (e) => {
-      if (queued || playing || still.matches || e.pointerType !== 'mouse') return
+      if (queued || !player.idle() || e.pointerType !== 'mouse') return
       queued = true
       requestAnimationFrame(() => {
         queued = false
         scene.light((e.clientX / innerWidth) * 2 - 1, (e.clientY / innerHeight) * 2 - 1)
       })
     })
-    new ResizeObserver(() => { scene.resize(); show() }).observe(canvas)
-    new IntersectionObserver(([entry]) => {
-      const was = visible
-      visible = entry.isIntersecting
-      if (visible && !was && playing) run()
-    }).observe(stage)
+    new ResizeObserver(() => { scene.resize(); player.show() }).observe(canvas)
   }
 
   start().catch((error) => console.warn('3D opening is off, showing the plain heading instead.', error))

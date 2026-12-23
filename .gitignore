@@ -26,3 +26,6 @@ pnpm-debug.log*
 # claude code
 .claude/
 CLAUDE.md
+
+# python cache
+__pycache__/

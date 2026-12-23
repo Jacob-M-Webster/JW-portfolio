@@ -1,4 +1,8 @@
-# Opening scene models
+# Scene models
+
+Shared shapes (bricks, arm, solid-building tools) are in `parts.py`.
+
+## Opening
 
 `build_opening.py` makes everything: open it in Blender's Scripting tab and press Run, or run it headless.
 
@@ -31,3 +35,10 @@ nine parts as glTF binary to `src/scripts/scene/opening.glb` with *Selected Obje
     blender -b -P blender/build_opening.py -- --no-pile
     node blender/layout.mjs > layout.json
     blender -b -P blender/render_still.py -- layout.json still.png 256 2400
+
+## Michelin
+
+    blender -b -P blender/build_michelin.py
+
+Writes the small tire and one block of the giant tire's tread to `src/scripts/scene/michelin.glb`. If you change
+their size, update the numbers at the top of `src/scripts/scene/michelin.ts` too.
