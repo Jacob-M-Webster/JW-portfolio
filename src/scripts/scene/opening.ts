@@ -3,8 +3,8 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
-import { BuildPlan, type PileBrick } from './plan.ts'
-import { ELBOW_Y, TOOL, type ToolName } from './arm.ts'
+import { BuildPlan, PILE_Z, type PileBrick } from './plan.ts'
+import { ARMS, TOOL, type ToolName } from './arm.ts'
 import { NAME_BOTTOM } from './letters.ts'
 import type { Grasp } from './grasp.ts'
 import { LOOKS, type LookName } from './looks.ts'
@@ -92,15 +92,15 @@ export async function createOpening(canvas: HTMLCanvasElement, look: LookName, t
   root.add(plate)
   let studs: THREE.InstancedMesh | null = null
 
-  let plan = new BuildPlan(pile as PileBrick[], grasps as Grasp[], -22)
+  let plan = new BuildPlan(pile as PileBrick[], grasps as Grasp[], PILE_Z)
   let moving: { mesh: THREE.InstancedMesh; index: number }[] = []
   const pileMeshes: THREE.InstancedMesh[] = []
   const mat4 = new THREE.Matrix4()
   const color = new THREE.Color()
 
-  function layBricks(pileZ: number) {
+  function layBricks() {
     pileMeshes.splice(0).forEach((m) => { root.remove(m); m.dispose() })
-    plan = new BuildPlan(pile as PileBrick[], grasps as Grasp[], pileZ)
+    plan = new BuildPlan(pile as PileBrick[], grasps as Grasp[], PILE_Z)
     moving = []
     for (const type of ['brick_2x2', 'brick_2x4', 'brick_2x6']) {
       const mine = plan.moves.filter((m) => m.grasp.slot.type === type)
@@ -112,7 +112,7 @@ export async function createOpening(canvas: HTMLCanvasElement, look: LookName, t
         if (m.grasp.slot.type === type) moving[i] = { mesh, index: mine.indexOf(m) }
       })
       rest.forEach((b, i) => mesh.setMatrixAt(mine.length + i, mat4.compose(
-        new THREE.Vector3(b.p[0], b.p[1], b.p[2] + pileZ),
+        new THREE.Vector3(b.p[0], b.p[1], b.p[2] + PILE_Z),
         new THREE.Quaternion(...(b.q as [number, number, number, number])),
         new THREE.Vector3(1, 1, 1))))
       pileMeshes.push(mesh)
@@ -143,7 +143,7 @@ export async function createOpening(canvas: HTMLCanvasElement, look: LookName, t
   }
 
   // Arms: upper arm > forearm > tool. Each part turns around its own joint.
-  const arms = [-1, 1].map((side) => {
+  const arms = ARMS.map(() => {
     const upper = part('arm_upper'), fore = part('arm_fore'), wrist = new THREE.Group()
     fore.rotation.order = 'YZX'
     const claw = part('tool_claw'), vacuum = part('tool_vacuum')
@@ -157,7 +157,7 @@ export async function createOpening(canvas: HTMLCanvasElement, look: LookName, t
     })
     wrist.add(claw, vacuum)
     root.add(upper, fore, wrist)
-    return { side, upper, fore, wrist, claw, vacuum, fingers }
+    return { upper, fore, wrist, claw, vacuum, fingers }
   })
 
   let time = 0
@@ -168,21 +168,21 @@ export async function createOpening(canvas: HTMLCanvasElement, look: LookName, t
     plan.moves.forEach((m, i) => moving[i].mesh.setMatrixAt(moving[i].index, plan.brick(m, time, mat4)))
     pileMeshes.forEach((m) => { m.instanceMatrix.needsUpdate = true })
     const visible = time > 0.05 && time < plan.duration - 0.02
-    for (const { side, upper, fore, wrist, claw, vacuum, fingers } of arms) {
-      const a = plan.arm(side, time)
+    arms.forEach(({ upper, fore, wrist, claw, vacuum, fingers }, i) => {
+      const a = plan.arm(i, time)
       upper.visible = fore.visible = wrist.visible = visible
-      upper.position.set(side * plan.base.x, ELBOW_Y, plan.base.z)
+      upper.position.set(a.sx, a.rig.elbowY, a.sz)
       upper.rotation.y = a.shoulder
-      upper.scale.setScalar(a.scale)
-      fore.position.set(a.ex, ELBOW_Y, a.ez)
+      upper.scale.setScalar(a.rig.scale)
+      fore.position.set(a.ex, a.rig.elbowY, a.ez)
       fore.rotation.set(0, a.heading, -a.pitch)
-      fore.scale.setScalar(a.scale)
+      fore.scale.setScalar(a.rig.scale)
       wrist.quaternion.copy(a.q)
       wrist.position.set(0, -TOOL, 0).applyQuaternion(a.q).add(mount.set(a.wx, a.wy, a.wz))
       claw.visible = tool === 'claw'
       vacuum.visible = tool === 'vacuum'
       fingers.forEach((f) => { f.rotation.x = -a.open })
-    }
+    })
   }
 
   function render() {
@@ -202,16 +202,15 @@ export async function createOpening(canvas: HTMLCanvasElement, look: LookName, t
     const viewH = Math.max((NAME_HALF * 2) / camera.aspect, 52)
     const viewW = viewH * camera.aspect
     const tall = viewH > 60
-    // The pile sits against the top edge. On tall screens it moves closer to centre with the name.
-    const top = tall ? -38 : -30
-    const pileZ = tall ? -26 : -22
+    // The pile sits against the top edge, with room for the nav above it on tall screens.
+    const top = tall ? -35 : -30
     const dist = viewH / 2 / Math.tan(THREE.MathUtils.degToRad(FOV / 2))
     camera.position.set(0, dist, top + viewH / 2)
     camera.up.set(0, 0, -1)
     camera.lookAt(0, 0, top + viewH / 2)
     camera.updateProjectionMatrix()
 
-    layBricks(pileZ)
+    layBricks()
     plan.setTool(tool)
     plan.setView(viewW / 2)
 
@@ -231,7 +230,7 @@ export async function createOpening(canvas: HTMLCanvasElement, look: LookName, t
     const cam = key.shadow.camera
     const eye = new THREE.Matrix4().lookAt(LIGHT, new THREE.Vector3(), new THREE.Vector3(0, 1, 0)).invert()
     const box = new THREE.Box3()
-    for (const x of [-viewW / 2 - 2, viewW / 2 + 2]) for (const z of [top - 2, top + viewH + 2]) for (const y of [0, 14]) {
+    for (const x of [-viewW / 2 - 2, viewW / 2 + 2]) for (const z of [top - 2, top + viewH + 2]) for (const y of [0, 34]) {
       box.expandByPoint(new THREE.Vector3(x, y, z).sub(key.target.position).applyMatrix4(eye))
     }
     Object.assign(cam, { left: box.min.x, right: box.max.x, bottom: box.min.y, top: box.max.y, near: 1, far: 220 })

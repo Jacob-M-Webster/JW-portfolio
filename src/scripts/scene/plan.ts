@@ -1,27 +1,30 @@
 // Turns the list of grasps into motion. Everything is a pure function of time, so the
 // scene can be paused, scrubbed or skipped.
 import { Matrix4, Quaternion, Vector3 } from 'three'
-import { REST_BASE, TOOL, TOOLS, blend, locate, solve, type Pose, type Rig, type ToolName } from './arm.ts'
+import { ARMS, REST_BASE, TOOL, TOOLS, UPPER, blend, locate, rigFor, solve, type Pose, type Rig, type ToolName } from './arm.ts'
 import { holdPoint, holdRotation, type Grasp, type PileBrick } from './grasp.ts'
 
 export type { PileBrick }
 
 /** Seconds for one arm to fetch and place one brick. Change this to change the pace. */
-export const CYCLE = 1.4
-const LEAD_IN = 0.7
-const LEAD_OUT = 0.9
+export const CYCLE = 0.68
+/** how far up the screen the middle of the pile is */
+export const PILE_Z = -23
+export const LEAD_IN = 0.4
+export const LEAD_OUT = 0.55
 /** How one cycle is shared out. The rest is the two swings. */
 const GRIP = 0.12, RELEASE = 0.08
 /** Finger angles, radians */
 const WIDE = 0.15, NARROW = 0.06
 
-interface Trip {
+export interface Trip {
   grasp: Grasp
   from: Vector3
   toQ: Quaternion
   fromQ: Quaternion
   to: Vector3
-  /** arrives at the brick, has hold of it, arrives at the slot, has let go */
+  /** sets off, arrives at the brick, has hold of it, arrives at the slot, has let go */
+  start: number
   reach: number
   held: number
   down: number
@@ -34,53 +37,64 @@ const smooth = (v: number) => { v = clamp(v); return v * v * v * (v * (v * 6 - 1
 const mix = (a: number, b: number, t: number) => a + (b - a) * t
 
 export class BuildPlan {
-  trips: Record<number, Trip[]> = { [-1]: [], 1: [] }
-  moves: (Trip & { arm: number })[] = []
+  /** each arm's trips, in order */
+  trips: Trip[][] = ARMS.map(() => [])
+  moves: Trip[] = []
   loose: PileBrick[] = []
   duration: number
   private tool: ToolName = 'claw'
-  private baseX = REST_BASE
+  private shoulderX = REST_BASE
+  private parked: Stop[] = []
   private stops = new Map<Trip, { pick: Stop; place: Stop }>()
 
+  private pile: PileBrick[]
+  private pileZ: number
+
   constructor(pile: PileBrick[], grasps: Grasp[], pileZ: number) {
+    this.pile = pile
+    this.pileZ = pileZ
     const used = new Set(grasps.map((g) => g.brick))
     this.loose = pile.filter((_, i) => !used.has(i))
     for (const grasp of grasps) {
-      const b = pile[grasp.brick]
-      // The right arm runs half a cycle behind, so one places while the other picks.
-      const start = LEAD_IN + (grasp.turn + (grasp.arm > 0 ? 0.5 : 0)) * CYCLE
-      const swing = (1 - GRIP - RELEASE) / 2
-      const reach = start + swing * CYCLE
-      const held = reach + GRIP * CYCLE
-      const down = held + swing * CYCLE
-      const trip = {
-        grasp, arm: grasp.arm,
-        from: new Vector3(b.p[0], b.p[1], b.p[2] + pileZ),
-        fromQ: new Quaternion(...(b.q as [number, number, number, number])),
-        to: new Vector3(grasp.slot.x, 0, grasp.slot.z),
-        toQ: new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), grasp.rest * Math.PI / 2),
-        reach, held, down, gone: down + RELEASE * CYCLE,
-      }
+      const trip = this.schedule(grasp, this.trips[grasp.arm].at(-1))
       this.trips[grasp.arm].push(trip)
       this.moves.push(trip)
     }
-    this.duration = Math.max(...this.moves.map((m) => m.gone)) + LEAD_OUT
+    this.duration = Math.max(0, ...this.moves.map((m) => m.gone)) + LEAD_OUT
   }
 
-  /** Keep the shoulders off screen, whatever the window shape. */
+  /** When a trip happens, given the one before it on the same arm. */
+  schedule(grasp: Grasp, before?: Trip): Trip {
+    const b = this.pile[grasp.brick]
+    // Each arm starts at a different point in the cycle, so they don't all move together.
+    const start = before?.gone ?? LEAD_IN + ARMS[grasp.arm].phase * CYCLE
+    const swing = (1 - GRIP - RELEASE) / 2
+    const reach = start + swing * CYCLE + (grasp.wait ?? 0)
+    const held = reach + GRIP * CYCLE
+    const down = held + swing * CYCLE
+    return {
+      grasp, start,
+      from: new Vector3(b.p[0], b.p[1], b.p[2] + this.pileZ),
+      fromQ: new Quaternion(...(b.q as [number, number, number, number])),
+      to: new Vector3(grasp.slot.x, 0, grasp.slot.z),
+      toQ: new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), grasp.rest * Math.PI / 2),
+      reach, held, down, gone: down + RELEASE * CYCLE,
+    }
+  }
+
+  /**
+   * Keep the shoulders off screen, whatever the window shape. On wide windows only the hidden end
+   * of the upper arm moves out, so everything that matters looks and works the same everywhere.
+   */
   setView(halfWidth: number) {
-    this.baseX = Math.max(REST_BASE, halfWidth + 9)
-    this.stops.clear()
+    this.shoulderX = Math.max(REST_BASE, halfWidth + 12)
   }
   setTool(tool: ToolName) {
     this.tool = tool
     this.stops.clear()
+    this.parked = []
   }
-  get base() { return { x: this.baseX, z: 14 } }
-
-  private rig(side: number): Rig {
-    return { side, baseX: side * this.baseX, baseZ: 14, scale: this.baseX / REST_BASE }
-  }
+  rig(arm: number) { return rigFor(ARMS[arm]) }
 
   /** Arm position for holding a brick that sits at p with rotation q. */
   private hold(rig: Rig, g: Grasp, p: Vector3, q: Quaternion): Stop {
@@ -102,11 +116,14 @@ export class BuildPlan {
   }
 
   /** Where one arm is at time t. */
-  arm(side: number, t: number) {
-    const rig = this.rig(side)
-    const trips = this.trips[side]
-    const parked: Stop = (() => {
-      const wrist = new Vector3(side * (this.baseX - 2), 14, -24)
+  arm(arm: number, t: number) {
+    const rig = this.rig(arm)
+    const { side } = rig
+    const trips = this.trips[arm]
+    const parked = this.parked[arm] ??= (() => {
+      // Upper arms leave high and over the top, lower arms out to the side.
+      const high = rig.elbowY > 25
+      const wrist = new Vector3(side * (REST_BASE - 6), high ? 24 : 14, high ? -44 : 4)
       const lean = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), TOOLS[this.tool].lean)
       const q = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), side < 0 ? -0.3 : Math.PI + 0.3).multiply(lean)
       return { pose: solve(rig, wrist.x, wrist.y, wrist.z), wrist, q }
@@ -127,7 +144,7 @@ export class BuildPlan {
         const before = trips[i - 1]
         a = before ? this.stopsFor(before).place : parked
         b = pick
-        t0 = before ? before.gone : LEAD_IN * 0.1
+        t0 = trip.start - (before ? 0 : LEAD_IN * 0.9)
         t1 = trip.reach
         open = before ? mix(NARROW, WIDE, smooth((t - t0) / (t1 - t0) / 0.5)) : WIDE
       } else if (t < trip.down) {
@@ -155,7 +172,11 @@ export class BuildPlan {
     const level = locate(rig, pose, mix(a.wrist.y, b.wrist.y, swing))
     const exact = solve(rig, level.wx, at.wy, level.wz)
     const q = a.q.clone().slerp(b.q, swing)
-    return { ...locate(rig, exact, at.wy), shoulder: exact.shoulder, q, open, scale: rig.scale }
+    const now = locate(rig, exact, at.wy)
+    // The upper arm hangs off the elbow and points back to the shoulder.
+    const shoulder = Math.atan2(rig.baseZ - now.ez, now.ex - side * this.shoulderX)
+    const back = UPPER * rig.scale
+    return { ...now, rig, shoulder, sx: now.ex - back * Math.cos(shoulder), sz: now.ez + back * Math.sin(shoulder), q, open, trip, holding: !!trip && t >= trip.held && t < trip.down }
   }
 
   /** Position of a brick at time t: in the pile, in the gripper, or in the name. */

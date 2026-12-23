@@ -352,10 +352,10 @@ def simulate_pile(bricks):
     spares = [n for n, c in SPARES.items() for _ in range(c)]
     rng.shuffle(spares)
     # The arms can only take bricks with nothing on top. So the pile is laid in reverse: the
-    # last brick to be picked goes down first, each on its own arm's side.
+    # last brick to be picked goes down first, each in its own arm's part.
     with open(os.path.join(ROOT, "blender/queue.json")) as f:
         queue = json.load(f)
-    settle, gap = 130, 9
+    settle, gap = 130, 10
     frames = settle + gap * len(queue) + 70
     bpy.ops.rigidbody.world_add()
     world = sc.rigidbody_world
@@ -395,12 +395,12 @@ def simulate_pile(bricks):
         return ob
 
     for i, name in enumerate(spares):
-        drop(name, max(-17, min(17, rng.gauss(0, 8))), rng.uniform(-4, 4), 3 + i * 0.5, 0.3, None)
+        drop(name, max(-17, min(17, rng.gauss(0, 9.5))), rng.uniform(-4, 4), 3 + i * 0.5, 0.3, None)
     recent = []
-    for k, (name, arm) in enumerate(reversed(queue)):
+    for k, (name, side, inner, outer) in enumerate(reversed(queue)):
         # Spread the drops out, so bricks land flat instead of tipping off each other.
-        spots = [(arm * rng.uniform(4, 18.5), rng.uniform(-5, 5)) for _ in range(40)]
-        x, y = max(spots, key=lambda s: min([math.dist(s, d) for d in recent[-22:]] + [99]))
+        spots = [(side * rng.uniform(inner + 0.8, outer - 0.5), rng.uniform(-5.4, 5.4)) for _ in range(60)]
+        x, y = max(spots, key=lambda s: min([math.dist(s, d) for d in recent[-26:]] + [99]))
         recent.append((x, y))
         ob = drop(name, x + 600, y + 40 * k, 9, 0.05, len(queue) - 1 - k)
         # Wait far away, appear above the pile, then let go.
@@ -427,7 +427,7 @@ def simulate_pile(bricks):
         m = ob.evaluated_get(deps).matrix_world
         c, q = m.translation, m.to_quaternion()
         # to Y-up
-        if abs(c.x) > 22 or abs(c.y) > 9:
+        if abs(c.x) > 25 or abs(c.y) > 9:
             continue  # rolled too far away
         out.append({"t": name, "p": [round(v, 3) for v in (c.x, c.z, -c.y)],
                     "q": [round(v, 4) for v in (q.x, q.z, -q.y, q.w)],

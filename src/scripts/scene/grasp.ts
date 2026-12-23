@@ -5,7 +5,7 @@
 //   - only bricks with nothing resting on them leave the pile
 //   - the hold on the brick is the same from pick-up to release
 import { Quaternion, Vector3 } from 'three'
-import { REST_BASE, TOOL, TOOLS, slack, solve, type Rig, type Tool } from './arm.ts'
+import { ARMS, TOOL, TOOLS, rigFor, slack, solve, type Tool } from './arm.ts'
 import { nameSlots, type Slot } from './letters.ts'
 
 /** `n` is the brick's turn to be picked, if it was laid down to be picked. */
@@ -13,6 +13,7 @@ export interface PileBrick { t: string; p: number[]; q: number[]; n?: number }
 
 export interface Grasp {
   slot: Slot
+  /** index into ARMS */
   arm: number
   /** place in this arm's queue */
   turn: number
@@ -24,14 +25,14 @@ export interface Grasp {
   quarter: number
   /** how far along the brick it is held */
   along: number
+  /** seconds added on the way to the pile, to let another arm pass */
+  wait?: number
 }
 
 const UP = new Vector3(0, 1, 0)
 const QUARTER = Math.PI / 2
 /** Finger space beside a brick, open, and how far a leaning finger trails behind its tip */
 const FINGER = { near: 1, far: 1.72, back: 1.2, front: 0.5 }
-/** Letters in the order each arm builds them. One works outward while the other works inward, to stay apart. */
-const ORDER: Record<number, number[]> = { [-1]: [0, 1, 2, 7, 6, 5], 1: [3, 4, 11, 10, 9, 8] }
 
 const yaw = (a: number) => new Quaternion().setFromAxisAngle(UP, a)
 const length = (type: string) => Number(type.slice(-1))
@@ -130,13 +131,13 @@ function covers(a: Solid, b: Solid) {
 /** Which brick each arm places, in the order they are picked up. */
 export function buildQueue() {
   const slots = nameSlots()
-  return [-1, 1].flatMap((arm) => {
+  return ARMS.flatMap((spec, arm) => {
     let turn = 0
-    return ORDER[arm].flatMap((letter) => {
+    return spec.letters.flatMap((letter) => {
       const mine = slots.filter((s) => s.letter === letter)
-      return orderLetter(mine, arm < 0 ? -0.4 : Math.PI + 0.4).map((o) => ({ ...o, arm, turn: turn++ }))
+      return orderLetter(mine, spec.side < 0 ? -0.4 : Math.PI + 0.4).map((o) => ({ ...o, arm, turn: turn++ }))
     })
-  }).sort((a, b) => a.turn - b.turn || a.arm - b.arm)
+  }).sort((a, b) => a.turn + ARMS[a.arm].phase - b.turn - ARMS[b.arm].phase)
 }
 
 /** `luck` returns a number from 0 to 1. Varying it explores different choices. */
@@ -148,9 +149,12 @@ export function planGrasps(pile: PileBrick[], pileZ: number, luck: () => number 
 
   const queue = buildQueue()
   const tool = TOOLS.claw
+  /** finger points inside another brick, for each grasp */
+  const touches: number[] = []
   const report = { blocked: 0, brushing: 0, crossed: 0, steepest: 1 }
   const grasps = queue.map(({ slot, holds: ways, arm, turn }, n): Grasp => {
-    const rig: Rig = { baseX: arm * REST_BASE, baseZ: 14, scale: 1, side: arm }
+    const rig = rigFor(ARMS[arm])
+    const [inner, outer] = ARMS[arm].zone
     const wristOf = (tip: Vector3, tq: Quaternion) => new Vector3(0, TOOL, 0).applyQuaternion(tq).add(tip)
     let best: { cost: number; grasp: Grasp; buried: number; touch: number; steep: number } | null = null
 
@@ -172,7 +176,8 @@ export function planGrasps(pile: PileBrick[], pileZ: number, luck: () => number 
       const s = solids[i]
       if (s.up.y < 0.7) continue // on its side or upside down
       const buried = above[i].filter((j) => free.has(j)).length
-      const wrongSide = Math.max(0, 3.5 - s.c.x * arm)
+      const out = s.c.x * rig.side
+      const wrongSide = Math.max(0, inner - 0.8 - out, out - outer - 1.5)
       const fancy = luck() * 5 + (pile[i].n === n ? 0 : pile[i].n === undefined ? 10 : 30)
       const lift = s.c.clone().setZ(s.c.z + pileZ)
       for (const p of places) {
@@ -195,7 +200,7 @@ export function planGrasps(pile: PileBrick[], pileZ: number, luck: () => number 
             if (Math.abs(l.x) < solids[j].half && l.y > 0 && l.y < 1.2 && Math.abs(l.z) < 1) { touch++; break }
           }
         }
-        const cost = buried * 40 + touch * 1.5 + wrongSide * 25 + p.cost + bend + (1 - s.up.y) * 3 + fancy
+        const cost = buried * 40 + touch * 1.5 + wrongSide * 25 + p.cost + bend + (1 - s.up.y) * 3 + fancy + luck() * 3
         if (!best || cost < best.cost) {
           best = { cost, buried, touch, steep: s.up.y, grasp: { slot, arm, turn, brick: i, rest: (slot.vertical ? 1 : 0) + p.flip * 2, quarter: p.quarter, along: p.along } }
         }
@@ -203,11 +208,12 @@ export function planGrasps(pile: PileBrick[], pileZ: number, luck: () => number 
     }
     if (!best) throw new Error(`No reachable ${slot.type} left in the pile`)
     if (best.buried) report.blocked++
-    if (solids[best.grasp.brick].c.x * arm < 2) report.crossed++
+    if (solids[best.grasp.brick].c.x * rig.side < 2) report.crossed++
     if (best.touch > 2) report.brushing++
     report.steepest = Math.min(report.steepest, best.steep)
+    touches.push(best.touch)
     free.delete(best.grasp.brick)
     return best.grasp
   })
-  return { grasps, report }
+  return { grasps, report, touches }
 }
