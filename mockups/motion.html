@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Objects in motion</title>
+<meta name="claude:search" content="A portfolio home page mock-up with one large studio object per job or project on flat color bands. As the page scrolls, each band slides over the last and its object moves into place: tires stack up, a robot turns to face the reader, a drone flies in, and a traffic light lowers and lights up.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..800&display=swap">
+<style>
+:root{color-scheme:light}
+*{box-sizing:border-box;min-width:0;margin:0}
+body{background:#fff;color:#16181a;font:400 17px/1.55 Archivo,Arial,sans-serif;overflow-x:clip}
+a{color:inherit;text-underline-offset:4px}
+a:focus-visible{outline:3px solid currentColor;outline-offset:3px}
+nav{position:absolute;z-index:2;inset:0 0 auto;display:flex;flex-wrap:wrap;gap:4px 24px;padding:18px max(5vw,18px);font-weight:600}
+nav b{margin-right:auto}nav a{text-decoration:none;padding:8px 0;margin-top:-8px}nav a:hover{text-decoration:underline}
+section{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:24px clamp(24px,5vw,88px);align-items:center;padding:clamp(40px,6vw,88px) max(5vw,18px);overflow:clip}
+section:nth-of-type(odd) figure{order:2}
+h1,h2{font-weight:750;font-stretch:112%;line-height:1.02;letter-spacing:-.025em;text-wrap:balance}
+h1{font-size:clamp(38px,5vw,68px)}h2{font-size:clamp(32px,3.9vw,54px)}
+/* Each band stays put while the next one slides over it. Tall bands scroll to their end first. */
+section{position:sticky;top:var(--stick,0px);min-height:min(100svh,900px);margin-bottom:24svh;box-shadow:0 -18px 40px #0000001f}
+.hero{box-shadow:none}.more,footer{position:relative}.more{min-height:0;margin:0}
+figure>*{will-change:transform}
+.pile{position:relative;aspect-ratio:var(--a);height:min(64svh,560px);filter:drop-shadow(0 26px 18px #0003)}
+.pile img{position:absolute;inset:0;width:100%!important;height:100%!important;max-height:none!important;filter:none}
+.spin{position:relative;width:min(122%,780px);margin-inline:-11%}.spin img,.spin canvas{display:block;width:100%;height:auto;filter:drop-shadow(0 26px 18px #0003)}
+.hang{position:relative;transform-origin:50% 0}.hang img:last-child{position:absolute;inset:0;opacity:0;transition:opacity .25s;filter:none}.hang.on img:last-child{opacity:1}
+.t{display:grid;gap:18px;max-width:33em}
+.when{font-weight:600}
+figure{display:grid;place-items:center}
+img{display:block;max-width:100%;height:auto;filter:drop-shadow(0 26px 18px #0003)}
+.hero{min-height:min(100svh,820px);padding-top:92px;background:#e4dfd3}
+.hero img{width:min(118%,760px);max-width:none}
+.act{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:center;font-weight:600}
+.act a:first-child{background:#16181a;color:#fff;text-decoration:none;padding:12px 20px}
+.michelin{background:#f2a516}.michelin img{max-height:560px;width:auto}
+.c4is{background:#7a1f28;color:#fbf1e6}.c4is img{max-height:680px;width:auto}
+.drone{background:#c9d3d8}.drone img{width:min(116%,780px);max-width:none}
+.way{background:#2f3437;color:#f4f2ec}.way img{max-height:560px;width:auto}
+.facts{display:flex;flex-wrap:wrap;gap:18px 40px;padding:0;list-style:none}
+.facts b{display:block;font-size:clamp(30px,3.2vw,44px);line-height:1.05;font-weight:750;font-stretch:112%}
+.more{display:block;background:#fff}
+.more dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:32px 56px}
+.more dt{font-weight:750;font-size:22px;margin-bottom:6px}.more dd+dt{margin-top:28px}
+footer{background:#16181a;color:#fff;padding:clamp(36px,5vw,64px) max(5vw,18px);display:flex;flex-wrap:wrap;gap:20px 40px;align-items:end;justify-content:space-between}
+@media(max-width:760px){section{min-height:0}.pile{height:360px}.hang img{max-height:380px}section{grid-template-columns:minmax(0,1fr)}section:nth-of-type(n) figure{order:0}.hero figure{order:2!important}.michelin img,.way img{max-height:380px}.c4is img{max-height:440px}.hero{padding-top:104px}}
+</style></head><body>
+<nav aria-label="Main"><b>Jacob Webster</b><a href="#work">Work</a><a href="#more">About</a><a href="#contact">Contact</a></nav>
+<section class="hero"><figure id="walk"><img src="spot.webp" width="1107" height="1147" alt="A quadruped robot with a garnet shell, carbon legs, a folded arm and a scanner on its back"></figure>
+<div class="t"><h1>I build perception and autonomy software.</h1><p>I&rsquo;m a computer science senior at the University of South Carolina, graduating in May 2027. I&rsquo;m looking for new grad software roles in autonomy and infrastructure.</p>
+<p class="act"><a href="#work">See my work</a><a href="#contact">Resume (PDF)</a></p></div></section>
+
+<section class="michelin" id="work"><figure><div class="pile" id="pile"><img src="tires.webp" width="610" height="832" alt="Five tires stacked on a wooden pallet"></div></figure>
+<div class="t"><h2>Michelin</h2><p class="when">Software engineer, part-time since September 2026. Intern from May to August.</p>
+<p>As an intern I automated the frontend tests for the inventory management app with Playwright. I also cut the steps it takes to send parcel data, using Kafka and Java microservices.</p>
+<ul class="facts"><li><b>150 to 3.5 min</b>to test a minor release</li><li><b>75% fewer</b>steps to send parcel data</li></ul></div></section>
+
+<section class="c4is"><figure><div class="spin" id="spin"><img src="turn_last.webp" width="720" height="785" alt="The robot from the front, showing its cameras, green status light and thermal camera"></div></figure>
+<div class="t"><h2>Teaching Spot to follow the right person</h2><p class="when">Center for Industry Solutions, University of South Carolina. In progress.</p>
+<p>Most person-following demos track whoever is closest. I want to say &ldquo;the person in the red jacket&rdquo; and have the robot know who I mean.</p>
+<p>Speech to text, finding the person in the camera image, and tracking people each work on their own today. Connecting them is next.</p></div></section>
+
+<section class="drone"><figure id="fly"><img src="drone.webp" width="1100" height="507" alt="A quadcopter with a faceted gray shell and carbon arms"></figure>
+<div class="t"><h2>Caelus, a drone that maps a room in slices</h2><p class="when">Led a team of three. Paused.</p>
+<p>The scanner on this drone only sees a flat slice at a time. Our prototype stacks those slices into a 3D map, in 10 cm blocks.</p>
+<p>When the scanner&rsquo;s adapter kept failing, I built a replacement relay from an ESP32 and got reliable data back.</p></div></section>
+
+<section class="way"><figure><div class="hang" id="hang"><img src="light.webp" width="325" height="843" alt="A yellow traffic light"><img src="green.webp" alt=""></div></figure>
+<div class="t"><h2>WayFinder reads a dead traffic light</h2><p class="when">ShellHacks X, September 2026.</p>
+<p>When a signal loses power, a self-driving car can&rsquo;t read it. The cars around it still act as if they know the light. WayFinder works out the signal from what they do.</p>
+<ul class="facts"><li><b>95%</b>correct, when the model is at least 0.8 confident</li><li><b>0.25 ms</b>per prediction</li></ul></div></section>
+
+<section class="more" id="more"><dl><div><dt>Baton</dt><dd>A shared session where a whole team can watch and steer one AI coding agent. I designed the event log it&rsquo;s built on. 2nd overall at PalmettoHacks.</dd></div>
+<div><dt>Languages</dt><dd>Python, C++, Java, C, JavaScript, TypeScript, SQL</dd><dt>Robotics</dt><dd>ROS2, LiDAR point clouds, PyTorch, YOLO, LightGBM</dd></div>
+<div><dt>University of South Carolina</dt><dd>B.S. Computer Science, August 2024 to May 2027. Palmetto Fellows Scholar.</dd></div></dl></section>
+<footer id="contact"><h2>Say hello</h2><p>jakewebster5619@gmail.com<br>github.com/Jacob-M-Webster<br>linkedin.com/in/jacob-webster2</p></footer>
+<script>{
+const $=i=>document.getElementById(i),bands=[...document.querySelectorAll('section')],still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const pin=()=>{for(const b of bands)b.style.setProperty('--stick',Math.min(0,innerHeight-b.offsetHeight)+'px')};
+const pile=$('pile'),whole=pile.firstElementChild;pile.style.setProperty('--a',whole.getAttribute('width')+'/'+whole.getAttribute('height'));
+const clamp=v=>Math.min(1,Math.max(0,v)),part=(p,a,b)=>clamp((p-a)/(b-a)),out=v=>1-(1-v)**3;
+if(!still){
+  // Tires: the pallet, then one tire at a time
+  const layers=['pallet','tire0','tire1','tire2','tire3','tire4'].map(n=>{const i=new Image();i.src=n+'.webp';i.alt='';pile.append(i);return i});
+  // Spot: 18 pictures of it turning, drawn to one canvas
+  const strip=new Image(),face=$('spin').firstElementChild,cv=document.createElement('canvas'),g=cv.getContext('2d');cv.width=720;cv.height=785;let shown=-1;
+  strip.src='turn.webp';strip.decode().then(()=>{cv.setAttribute('role','img');cv.setAttribute('aria-label',face.alt);face.replaceWith(cv);draw()}).catch(()=>{});
+  const turn=k=>{if(k===shown||!cv.isConnected)return;shown=k;g.clearRect(0,0,720,785);g.drawImage(strip,k%6*720,(k/6|0)*785,720,785,0,0,720,785)};
+  // How far a band has come in, 0 to 1, and how far the next one has covered it
+  const enter=b=>{const f=b.querySelector('figure'),r=b.getBoundingClientRect(),lead=f.offsetTop-0;const h=innerHeight,small=innerWidth<=760;const top=small?r.top+Math.min(lead,h):r.top;return clamp((h-top)/(h*(small?.8:.97)))};
+  const cover=i=>{const n=bands[i+1];return n?clamp((innerHeight-n.getBoundingClientRect().top)/innerHeight):0};
+  let queued=false;
+  const draw=()=>{queued=false;const w=innerWidth,h=innerHeight;
+    const q0=cover(0);$('walk').firstElementChild.style.transform=`translate(${q0*w*.34}px,${-Math.abs(Math.sin(q0*13))*10}px)`;
+    const p1=enter(bands[1]);layers.forEach((l,k)=>{const e=k?part(p1,.3+k*.105,.45+k*.105):1,d=(1-e*e)*h*.95;l.style.transform=`translateY(${-d}px) rotate(${k?(1-e)*(k%2?9:-9):0}deg)`;l.style.visibility=k&&!e?'hidden':'visible'});whole.style.visibility=p1>=.995?'visible':'hidden';layers.forEach(l=>{if(p1>=.995)l.style.visibility='hidden'});
+    turn(Math.round(out(part(enter(bands[2]),.3,1))*17));
+    const p3=enter(bands[3]),e3=out(part(p3,.25,1)),q3=cover(3);$('fly').firstElementChild.style.transform=`translate(${(1-e3)*w*-.5+q3*w*.12}px,${(1-e3)*h*-.45-q3*h*.4}px) rotate(${(1-e3)*16-q3*9}deg) scale(${.7+.3*e3})`;
+    const p4=enter(bands[4]),e4=out(part(p4,.3,.85)),s4=part(p4,.45,1);$('hang').style.transform=`translateY(${(e4-1)*115}%) rotate(${Math.sin(s4*9.4)*(1-s4)*7}deg)`;$('hang').classList.toggle('on',p4>.98)};
+  const ask=()=>{if(!queued){queued=true;requestAnimationFrame(draw)}};
+  addEventListener('scroll',ask,{passive:true});addEventListener('resize',()=>{pin();ask()});addEventListener('load',()=>{pin();ask()});draw();
+}else $('hang').classList.add('on');
+pin()}</script></body></html>
