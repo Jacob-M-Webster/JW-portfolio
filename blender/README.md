@@ -57,3 +57,12 @@ The giant tire's tread is a small live model:
     blender -b -P blender/build_michelin.py
 
 If you change its size, update the numbers at the top of `src/scripts/scene/michelin.ts` too.
+
+## C4IS
+
+The robots are in `robots.py`, the scene and camera in `render_c4is.py`. Check the robots up close, then render:
+
+    blender -b -P blender/render_c4is.py -- renders look 64
+    blender -b -P blender/render_c4is.py -- renders/c4is 1 96
+
+Finished frames are skipped, so a stopped render picks up where it left off. Delete the folder after changing the scene.
