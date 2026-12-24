@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hands-on direction</title>
+<meta name="claude:search" content="A portfolio home page mock-up where each project is a small working toy. Drag a slider to stack scan slices into a 3D map, guess a hidden traffic light from how cars behave, pick a person out of a crowd by description, race two test runs, and replay a session log.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wdth,wght@75..100,400..700&display=swap">
+<style>
+:root{color-scheme:light;--ink:#111315;--hot:#ff4b14}
+*{box-sizing:border-box;min-width:0;margin:0}
+body{background:#fff;color:var(--ink);font:400 17px/1.55 'Instrument Sans',Arial,sans-serif;overflow-x:clip}
+h1,h2{font-weight:650;line-height:1.04;letter-spacing:-.03em;text-wrap:balance}
+h1{font-size:clamp(36px,5vw,66px)}h2{font-size:clamp(28px,3.1vw,42px)}
+.in{max-width:1240px;margin:auto;padding-inline:max(4vw,16px)}
+header.in{display:flex;flex-wrap:wrap;gap:4px 24px;padding-block:18px;font-weight:600}header b{margin-right:auto}
+#scan{background:#14181b;color:#f1f1ec}
+#scan .in{display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);gap:20px 40px;align-items:center;padding-block:clamp(32px,4vw,60px)}
+.t{display:grid;gap:16px;align-content:center}
+canvas{display:block;width:100%;touch-action:pan-y}
+#cloud{aspect-ratio:16/10;cursor:grab}
+label{display:grid;gap:6px;font-weight:600}
+input[type=range]{appearance:none;width:100%;height:44px;background:none;margin:0}
+input[type=range]::-webkit-slider-runnable-track{height:6px;background:color-mix(in srgb,currentColor 28%,transparent);border-radius:3px}
+input[type=range]::-moz-range-track{height:6px;background:color-mix(in srgb,currentColor 28%,transparent);border-radius:3px}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:30px;height:30px;margin-top:-12px;border-radius:50%;background:var(--hot);border:4px solid #fff}
+input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:var(--hot);border:4px solid #fff}
+:focus-visible{outline:3px solid var(--hot);outline-offset:3px}
+button{font:600 17px 'Instrument Sans',Arial,sans-serif;min-height:48px;padding:0 22px;border:2px solid var(--ink);border-radius:6px;background:#fff;color:var(--ink);cursor:pointer}
+button:hover{background:var(--ink);color:#fff}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px clamp(28px,5vw,72px);align-items:center;padding-block:clamp(40px,5.5vw,84px)}
+.btns{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.meta{font-weight:600}
+#street{aspect-ratio:1/.82;border-radius:10px}
+#way{background:#efede6}
+#say{min-height:3.1em}
+.race{display:grid;gap:20px}
+.race div>b{display:flex;justify-content:space-between;gap:12px;font-variant-numeric:tabular-nums}
+.tr{height:44px;background:#0000001a;margin-top:6px;overflow:hidden;border-radius:4px}.tr i{display:block;height:100%;width:100%;transform-origin:0 0;transform:scaleX(0);background:var(--ink)}#f{background:var(--hot)}
+#mich{background:#ffc21a}
+#spot{background:#741d27;color:#fdf3ea}#crowd{width:100%;height:auto;display:block;border-radius:10px}#box{transition:transform .25s}#who button{color:var(--ink)}#who button[aria-pressed=true]{background:var(--ink);color:#fff}
+ol{list-style:none;padding:0;display:grid;gap:6px;min-height:312px;align-content:start}
+li{display:grid;grid-template-columns:5.2em minmax(0,1fr);gap:12px;padding:9px 14px;background:#f2f1ec;border-radius:6px}li b{font-weight:650}li.new{background:#ffe1d6}
+footer{background:var(--ink);color:#fff}footer .in{display:flex;flex-wrap:wrap;justify-content:space-between;gap:20px;align-items:end;padding-block:48px}
+@media(max-width:780px){#scan .in,.row{grid-template-columns:minmax(0,1fr)}#scan canvas{order:-1}ol{min-height:380px}}
+</style></head><body>
+<header class="in"><b>Jacob Webster</b><span>New grad, May 2027</span><span>Resume</span></header>
+<section id="scan"><div class="in"><div class="t"><h1>I build perception and autonomy software.</h1><p>I led a team of three building Caelus, a drone prototype. Its scanner only catches one flat slice at a time, so our code stacks them into a 3D map. Here&rsquo;s a simplified version to try.</p>
+<label for="slices"><span id="n">1 slice</span><input id="slices" type="range" min="1" max="46" value="9"></label></div><canvas id="cloud" aria-label="A cloud of scan points that grows as slices are added. Drag to turn it."></canvas></div></section>
+<section id="way"><div class="in row"><canvas id="street" role="img" aria-label="An intersection from above with a covered traffic light and moving cars"></canvas><div class="t"><h2>The light is broken. What color is it?</h2><p>A self-driving car can&rsquo;t read a dead signal, but the cars around it still give the answer away. WayFinder learned to read them. See if you can.</p><div class="btns"><button id="red">It&rsquo;s red</button><button id="green">It&rsquo;s green</button></div><p id="say" role="status">Watch the cars going up and down.</p><p class="meta">When my model is at least 0.8 confident, it&rsquo;s right 95% of the time.</p></div></div></section>
+<section id="spot"><div class="in row"><div class="t"><h2>Tell Spot who to look for</h2><p>I&rsquo;m building a voice-following system for a Boston Dynamics Spot at USC&rsquo;s Center for Industry Solutions. You describe someone out loud, and a vision model finds them in the camera image.</p><div class="btns" id="who"></div><p class="meta">Finding people and tracking them each work on their own today. Getting Spot to follow is next.</p></div><svg id="crowd" viewBox="0 0 560 380" role="img" aria-label="Five people in a hallway, with a box around the one described"></svg></div></section>
+<section id="mich"><div class="in row"><div class="t"><h2>Testing a release at Michelin</h2><p>Testing a minor release of the inventory app used to take 150 minutes. As an intern I automated it with Playwright. I still work there part-time as a software engineer.</p><div class="btns"><button id="go">Race them</button></div></div><div class="race"><div><b><span>By hand</span><span id="ht">150 min</span></b><div class="tr"><i id="h"></i></div></div><div><b><span>Automated</span><span id="ft">3.5 min</span></b><div class="tr"><i id="f"></i></div></div></div></div></section>
+<section><div class="in row"><div><ol id="log" aria-live="off"></ol></div><div class="t"><h2>Rewind a coding agent</h2><p>Baton lets a whole team watch and steer one AI coding agent. I designed the log underneath: every step is saved, so you can go back to any point and take a different path.</p><label for="step">Drag through a session<input id="step" type="range" min="1" max="6" value="4"></label><p class="meta">2nd overall at PalmettoHacks. The session shown is an example.</p></div></div></section>
+<footer><div class="in"><h2>Say hello</h2><p>jakewebster5619@gmail.com<br>github.com/Jacob-M-Webster<br>linkedin.com/in/jacob-webster2</p></div></footer>
+<script>{
+const $=i=>document.getElementById(i),still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const fit=c=>{const d=Math.min(2,devicePixelRatio||1),w=c.clientWidth,h=c.clientHeight;if(c.width!==Math.round(w*d)){c.width=Math.round(w*d);c.height=Math.round(h*d)}const g=c.getContext('2d');g.setTransform(d,0,0,d,0,0);return[g,w,h]};
+// scan: letters sampled into slices
+const L=46,pts=[];{const m=document.createElement('canvas');m.width=460;m.height=L*3;const g=m.getContext('2d',{willReadFrequently:true});g.font='900 172px Arial, sans-serif';g.textAlign='center';g.textBaseline='alphabetic';['C','4','I','S'].forEach((c,i)=>g.fillText(c,[62,190,290,394][i],L*3-5));const D=g.getImageData(0,0,460,L*3).data,on=(x,y)=>x>=0&&x<460&&y>=0&&y<L*3&&D[(y*460+x)*4+3]>120;
+let s=7;const r=()=>(s=s*16807%2147483647)/2147483647;
+for(let k=0;k<L;k++){const y=L*3-2-k*3;for(let x=0;x<460;x+=2.4){const X=Math.round(x);if(on(X,y)){pts.push([X-230+r(),k,-26,1]);const e=!on(X-3,y)||!on(X+3,y);if(e)for(let z=-26;z<26;z+=4)pts.push([X-230,k,z+r()*2,.8])}else if(r()<.55)pts.push([(X-230)*1.35,k,118,.3])}
+for(let z=-60;z<118;z+=5)for(const q of[-1,1])pts.push([q*310,k,z+r()*3,.34])}}
+let turn=-.24,sweep=0;
+function cloud(){const[g,w,h]=fit($('cloud')),n=+$('slices').value;g.clearRect(0,0,w,h);const S=w/610,c=Math.cos(turn),s=Math.sin(turn);for(const[x,k,z,b]of pts){if(k>=n)continue;const X=x*c+z*s,Z=-x*s+z*c,p=760/(760+Z),px=w/2+X*p*S,py=h*.74-(k*4.1-Z*.18)*p*S,hot=k===n-1;g.fillStyle=hot?'#ff6a38':`rgba(226,232,235,${b*p})`;const q=(hot?2.5:1.75)*p*Math.max(.62,S);g.fillRect(px,py,q,q)}$('n').textContent=n+(n===1?' slice':' slices')}
+$('slices').oninput=cloud;let drag=null;$('cloud').onpointerdown=e=>{drag=[e.clientX,turn];$('cloud').setPointerCapture(e.pointerId)};$('cloud').onpointermove=e=>{if(drag){turn=Math.max(-1.1,Math.min(1.1,drag[1]+(e.clientX-drag[0])/260));cloud()}};$('cloud').onpointerup=$('cloud').onpointercancel=()=>drag=null;
+// street
+const cols=['#f7f6f2','#2f5fd0','#c7332b','#23282c','#8d979c'];let green=false,open=false,t=0,last=0,seen=false;
+const car=(g,x,y,a,c,u)=>{g.save();g.translate(x,y);g.rotate(a);g.fillStyle='#0003';g.beginPath();g.roundRect(-u*.46,-u*.9,u,u*1.94,u*.26);g.fill();g.fillStyle=c;g.beginPath();g.roundRect(-u*.5,-u,u,u*2,u*.26);g.fill();g.fillStyle='#1b242b';g.beginPath();g.roundRect(-u*.38,-u*.5,u*.76,u*.36,u*.08);g.roundRect(-u*.36,u*.48,u*.72,u*.26,u*.08);g.fill();g.restore()};
+function street(){const[g,w,h]=fit($('street')),R=w*.3,cx=w/2,cy=h/2,u=R*.24;g.fillStyle='#b9b39f';g.fillRect(0,0,w,h);g.fillStyle='#4a4d50';g.fillRect(cx-R/2,0,R,h);g.fillRect(0,cy-R/2,w,R);g.fillStyle='#f0b51f';for(const[a,b]of[[0,cy-R/2],[cy+R/2,h]])g.fillRect(cx-1.5,a,3,b-a);for(const[a,b]of[[0,cx-R/2],[cx+R/2,w]])g.fillRect(a,cy-1.5,b-a,3);g.fillStyle='#fff';g.fillRect(cx+4,cy+R/2+6,R/2-8,6);g.fillRect(cx-R/2+4,cy-R/2-12,R/2-8,6);g.fillRect(cx-R/2-12,cy+4,6,R/2-8);g.fillRect(cx+R/2+6,cy-R/2+4,6,R/2-8);
+const flow=(i,L)=>((t*.17+i)%1)*(L+u*8)-u*4;
+for(let i=0;i<3;i++){const c=cols[i],d=cols[i+2];if(green){car(g,cx+R/4,h-flow(i*.36,h),0,c,u);car(g,cx-R/4,flow(i*.36+.2,h),Math.PI,d,u);if(i<2){car(g,cx-R/2-u*1.7-i*u*2.7,cy+R/4,Math.PI/2,cols[i+1],u);car(g,cx+R/2+u*1.7+i*u*2.7,cy-R/4,-Math.PI/2,cols[4-i],u)}}
+else{car(g,flow(i*.36,w),cy+R/4,Math.PI/2,c,u);car(g,w-flow(i*.36+.2,w),cy-R/4,-Math.PI/2,d,u);if(i<2){car(g,cx+R/4,cy+R/2+u*1.7+i*u*2.7,0,cols[i+1],u);car(g,cx-R/4,cy-R/2-u*1.7-i*u*2.7,Math.PI,cols[4-i],u)}}}
+const lw=R*.34,lx=cx+R/2+w*.055,ly=h*.05;g.fillStyle='#1c1f21';g.beginPath();g.roundRect(lx,ly,lw,lw*2.7,lw*.18);g.fill();['#ff3b30','#ffc21a','#25c25b'].forEach((c,k)=>{g.fillStyle=open&&k===(green?2:0)?c:'#3b4043';g.beginPath();g.arc(lx+lw/2,ly+lw*(.5+k*.85),lw*.33,0,7);g.fill()})}
+let wait=0;const guess=a=>{if(open)return;open=true;$('say').textContent=(a===green?'Right. ':'Not quite. ')+(green?'The up and down traffic is moving, so its light has to be green.':'The up and down traffic is waiting while the others cross, so its light has to be red.')+' New one coming up.';street();clearTimeout(wait);wait=setTimeout(()=>{open=false;green=Math.random()<.5;$('say').textContent='Watch the cars going up and down.';street()},4200)};
+$('red').onclick=()=>guess(false);$('green').onclick=()=>guess(true);
+const tick=n=>{if(!seen)return;t+=Math.min(.05,(n-last)/1000);last=n;street();requestAnimationFrame(tick)};const io=new IntersectionObserver(([e])=>{const w=seen;seen=e.isIntersecting&&!still;if(seen&&!w){last=performance.now();requestAnimationFrame(tick)}});io.observe($('street'));
+// spot
+const folk=[[80,1.02,'#2f5fd0','#23282c','#8a5a3c','#1d1512',0],[190,.9,'#c7332b','#3d4a5c','#e0ac87','#4b2e1c',0],[292,1.06,'#5b6a4a','#23282c','#c98f69','#14100e',1],[394,.94,'#e6e2d6','#6b4a33','#6a422b','#14100e',2],[492,.99,'#23282c','#3d4a5c','#efc4a2','#a8622d',0]];
+const ask=['the person in the red jacket','the person with the backpack','the person holding a coffee'],hit=[1,2,3];
+$('crowd').innerHTML='<rect width="560" height="380" fill="#cfcac0"/><path d="M0 0h560v196H0z" fill="#dedad1"/><path d="M0 196h560" stroke="#b4aea1" stroke-width="6"/><g fill="#c3bdb0"><rect x="22" y="34" width="86" height="162"/><rect x="238" y="34" width="86" height="162"/><rect x="452" y="34" width="86" height="162"/></g><g fill="#aaa396"><circle cx="96" cy="120" r="4"/><circle cx="312" cy="120" r="4"/><circle cx="526" cy="120" r="4"/></g>'+folk.map(([x,k,c,p,s,h,o])=>`<g transform="translate(${x} 344) scale(${k})"><ellipse cx="8" cy="2" rx="42" ry="8" fill="#0002"/>${o===1?'<rect x="-37" y="-196" width="74" height="84" rx="16" fill="#e59a1f"/>':''}<path d="M-20-104h40l4 100H6L0-78-6-4h-18z" fill="${p}"/><path d="M-25-5h20v8h-26zM5-5h20l6 8H5z" fill="#1a1a1a"/><path d="M-30-186q30-16 60 0l9 76q-6 6-13 3l-4-34v46h-44v-46l-4 34q-7 3-13-3z" fill="${c}"/><path d="M0-193h13q13 3 17 7l9 76q-6 6-13 3l-4-34v46H8z" fill="#0002"/><circle cx="-33" cy="-106" r="7" fill="${s}"/><circle cx="33" cy="-106" r="7" fill="${s}"/><rect x="-8" y="-208" width="16" height="20" rx="6" fill="${s}"/><ellipse cy="-222" rx="19" ry="23" fill="${s}"/><path d="M-20-220q-3-28 20-28t20 28q-5-14-20-14t-20 14z" fill="${h}"/>${o===2?'<path d="M26-130h17l-3 26H29z" fill="#fff"/><path d="M27-122h15l-1 10H28z" fill="#a5673f"/>':''}</g>`).join('')+'<rect id="box" x="-52" y="74" width="104" height="284" rx="4" fill="none" stroke="#ff4b14" stroke-width="5"/>';
+const pick=i=>{$('box').style.transform=`translateX(${folk[hit[i]][0]}px)`;[...$('who').children].forEach((b,j)=>b.setAttribute('aria-pressed',i===j))};
+ask.forEach((a,i)=>{const b=document.createElement('button');b.textContent='\u201c'+a[0].toUpperCase()+a.slice(1)+'\u201d';b.onclick=()=>pick(i);$('who').append(b)});pick(0);
+// race
+let run=0;const race=p=>{$('h').style.transform=`scaleX(${Math.min(1,p*150/150)})`;$('f').style.transform=`scaleX(${Math.min(1,p*150/3.5)})`;$('ht').textContent=p>=1?'150 min':Math.floor(p*150)+' of 150 min';$('ft').textContent=p*150>=3.5?'Done in 3.5 min':(p*150).toFixed(1)+' min'};race(.12);
+$('go').onclick=()=>{if(still)return race(1);const id=++run,s=performance.now();const f=n=>{if(id!==run)return;const p=Math.min(1,(n-s)/6000);race(p);if(p<1)requestAnimationFrame(f)};requestAnimationFrame(f)};
+// log
+const log=[['Maya','asks for a fix to the login test'],['Agent','reads the test and the login code'],['Agent','runs the tests, 1 failed'],['Sam','comments: check the time zone'],['Agent','edits the date check'],['Agent','runs the tests, all passed']];
+const show=()=>{const n=+$('step').value;$('log').replaceChildren(...log.slice(0,n).map(([a,b],i)=>{const l=document.createElement('li');if(i===n-1)l.className='new';const x=document.createElement('b');x.textContent=a;const y=document.createElement('span');y.textContent=b;l.append(x,y);return l}))};$('step').oninput=show;show();
+const ro=new ResizeObserver(()=>{cloud();street()});ro.observe(document.body);cloud();street()}</script></body></html>

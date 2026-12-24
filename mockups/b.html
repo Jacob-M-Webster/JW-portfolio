@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Road direction</title>
+<meta name="claude:search" content="A portfolio home page mock-up laid out along a road seen from above. A small car drives down the road as the page scrolls, passing green highway signs that hold each job and project. Scrolling is the only thing that moves it.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400..900&display=swap">
+<style>
+:root{color-scheme:light;--g:#00613c;--road:clamp(64px,17vw,230px);--x:max(3vw,14px)}
+*{box-sizing:border-box;min-width:0;margin:0}
+body{background:#d8cfb6;color:#1d211f;font:500 17px/1.5 Overpass,Arial,sans-serif;overflow-x:clip}
+main{position:relative}
+#road{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
+#car{position:fixed;left:0;top:0;width:calc(var(--road)*.27);z-index:2;pointer-events:none;will-change:transform}
+article,header,footer{position:relative;margin-left:calc(var(--x) + var(--road) + clamp(18px,5vw,80px));margin-right:max(4vw,16px);max-width:880px}
+header{max-width:1000px;min-height:min(92svh,760px);display:grid;align-content:center;gap:20px;padding-block:60px}
+h1{font-size:clamp(34px,5.6vw,72px);line-height:1.02;font-weight:800;letter-spacing:-.025em;text-wrap:balance}
+header p{max-width:34em}
+article{padding-bottom:clamp(90px,15vh,170px)}
+.sign{display:inline-block;position:relative;background:var(--g);color:#fff;border-radius:16px;padding:20px 26px 16px;outline:3px solid #fff;outline-offset:-9px;box-shadow:0 10px 0 -4px #0002}
+.sign h2{font-size:clamp(25px,3.7vw,44px);line-height:1.08;font-weight:700;letter-spacing:-.01em}
+.sign p{font-size:clamp(16px,1.7vw,20px);font-weight:600}
+.big{padding:clamp(28px,4.5vw,58px) clamp(24px,4.5vw,60px) clamp(20px,3.6vw,46px);border-radius:24px;outline-width:4px;outline-offset:-12px}
+.exit{display:inline-block;background:var(--g);color:#fff;border-radius:10px;padding:8px 16px 4px;outline:2px solid #fff;outline-offset:-6px;font-weight:700;margin:0 0 4px 18px}
+.brown,.brown+.sign{background:#6b3f1d}
+.body{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px 36px;align-items:center;padding:24px 4px 0}
+.body>div{display:grid;gap:14px;max-width:32em}
+.body img{width:clamp(130px,21vw,270px);height:auto;filter:drop-shadow(0 14px 8px #0003)}
+strong{font-weight:800}
+.small{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:20px 36px;padding-top:24px}
+footer{padding-block:20px 90px}
+.links{display:grid;gap:4px;padding-top:20px;font-weight:700;overflow-wrap:anywhere}
+@media(max-width:700px){.body{grid-template-columns:minmax(0,1fr)}.body img{order:-1;width:min(70%,230px)}.sign{padding:18px 20px 13px}}
+</style></head><body><main>
+<svg id="road" aria-hidden="true"></svg>
+<svg id="car" viewBox="0 0 60 124" aria-hidden="true"><rect x="3" y="7" width="58" height="117" rx="17" fill="#0004"/><g fill="#14171a"><rect x="0" y="20" width="7" height="22" rx="3"/><rect x="53" y="20" width="7" height="22" rx="3"/><rect x="0" y="82" width="7" height="22" rx="3"/><rect x="53" y="82" width="7" height="22" rx="3"/></g><path d="M12 2h36q9 3 9 20v80q0 16-9 20H12q-9-4-9-20V22Q3 5 12 2z" fill="#f7f6f2"/><path d="M38 2h10q9 3 9 20v80q0 16-9 20H40z" fill="#d9d8d2"/><path d="M10 78q20 9 40 0l-3 17q-17 6-34 0z" fill="#23303a"/><path d="M11 26q19-7 38 0l-3-11q-16-5-32 0z" fill="#23303a"/><path d="M7 32l5 6v34l-5 6zM53 32l-5 6v34l5 6z" fill="#23303a"/><circle cx="30" cy="54" r="11" fill="#1c1f22"/><circle cx="30" cy="54" r="7" fill="#454b50"/><path d="M30 54L30 47A7 7 0 0 1 36 51z" fill="#8a949b"/><path d="M8 118l9 3M52 118l-9 3" stroke="#ffe9a8" stroke-width="4" stroke-linecap="round"/><path d="M8 5l9-2M52 5l-9-2" stroke="#d8332a" stroke-width="4" stroke-linecap="round"/></svg>
+<header><div class="sign big"><h1>I build perception and autonomy software.</h1></div><p>I&rsquo;m Jacob Webster, a computer science senior at the University of South Carolina, graduating in May 2027. I&rsquo;m looking for new grad software roles in autonomy and infrastructure.</p><p><strong>Scroll to drive.</strong></p></header>
+<article><p class="exit">2026 to now</p><br><div class="sign"><h2>Michelin</h2><p>Software engineer</p></div><div class="body"><div><p>I started as an intern and stayed on part-time. As an intern I automated the frontend tests for the inventory management app with Playwright. Testing a minor release went from <strong>150 minutes to 3.5</strong>.</p><p>I also cut the steps it takes to send parcel data by <strong>75%</strong>, using Kafka and Java microservices.</p></div><img src="tires.webp" width="610" height="832" alt="Five tires stacked on a pallet"></div></article>
+<article><p class="exit">2025 to now</p><br><div class="sign"><h2>Center for Industry Solutions</h2><p>Software engineering fellow</p></div><div class="body"><div><p><strong>Spot voice-following, in progress.</strong> I want to describe a person out loud and have the robot know who I mean. Speech to text, finding the person and tracking people each work on their own. Connecting them is next.</p></div><img src="spot.webp" width="1107" height="1147" alt="A quadruped robot with a garnet shell"></div>
+<div class="body"><div><p><strong>Caelus, paused.</strong> I led a team of three building a drone prototype that stacks flat LiDAR slices into a 3D map.</p></div><img src="drone.webp" width="1100" height="507" alt="A quadcopter with a faceted gray shell"></div></article>
+<article data-stop><p class="exit brown">ShellHacks X</p><br><div class="sign"><h2>WayFinder</h2><p>Signal ahead is out</p></div><div class="body"><div><p>When a traffic light loses power, a self-driving car can&rsquo;t read it. The cars around it still act as if they know the light, so WayFinder works out the signal from what they do.</p><p>When the model is at least 0.8 confident, it&rsquo;s right <strong>95%</strong> of the time.</p></div><img src="light.webp" width="325" height="843" alt="A traffic light with all lamps off" style="width:clamp(110px,13vw,170px)"></div></article>
+<article><p class="exit brown">PalmettoHacks, 2nd overall</p><br><div class="sign"><h2>Baton</h2><p>One coding agent, a whole team steering</p></div><div class="small"><p>A shared session where everyone can watch, comment on and steer the same AI coding agent. I designed the event log every session is built on, so you can replay it from any step.</p></div></article>
+<footer id="contact"><div class="sign"><h2>Jacob Webster</h2><p>Next exit</p></div><div class="links"><span>jakewebster5619@gmail.com</span><span>github.com/Jacob-M-Webster</span><span>linkedin.com/in/jacob-webster2</span></div></footer>
+</main><script>{
+const main=document.querySelector('main'),svg=document.getElementById('road'),car=document.getElementById('car');let W,H,x0,rw,stop;
+const cx=y=>{const f=Math.min(1,y/500)*Math.min(1,Math.max(0,(H-y)/400));return x0+rw/2+Math.sin(y/430)*rw*.055*f};
+const line=(d,a,b)=>{let s='';for(let y=a;y<=b;y+=24)s+=(s?'L':'M')+(cx(y)+d).toFixed(1)+' '+y;return s};
+function draw(){W=main.clientWidth;H=main.scrollHeight;const c=getComputedStyle(document.documentElement);const probe=document.createElement('div');probe.style.cssText='position:absolute;width:var(--road);left:var(--x);height:1px';main.append(probe);rw=probe.offsetWidth;x0=probe.offsetLeft;probe.remove();
+const a=document.querySelector('[data-stop]');stop=a.offsetTop+a.offsetHeight*.62;
+svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+let bars='';for(let i=0;i<6;i++){const w=rw*.88/11;bars+=`<rect x="${cx(stop)-rw*.44+i*w*2}" y="${stop+34}" width="${w}" height="${rw*.3}" fill="#efece2"/>`}
+svg.innerHTML=`<path d="${line(5,0,H)}" stroke="#b9ae92" stroke-width="${rw+26}" fill="none"/><path d="${line(0,0,H)}" stroke="#46494b" stroke-width="${rw}" fill="none"/><path d="${line(-rw*.25,0,H)}" stroke="#3c3f41" stroke-width="${rw*.09}" fill="none" opacity=".6"/><path d="${line(rw*.25,0,H)}" stroke="#3c3f41" stroke-width="${rw*.09}" fill="none" opacity=".6"/><path d="${line(-rw*.45,0,H)}" stroke="#efece2" stroke-width="${rw*.022}" fill="none"/><path d="${line(rw*.45,0,H)}" stroke="#efece2" stroke-width="${rw*.022}" fill="none"/><path d="${line(-rw*.018,0,H)}" stroke="#f0b51f" stroke-width="${rw*.018}" fill="none"/><path d="${line(rw*.018,0,H)}" stroke="#f0b51f" stroke-width="${rw*.018}" fill="none" stroke-dasharray="46 34"/><rect x="${cx(stop)-rw*.44}" y="${stop}" width="${rw*.42}" height="14" fill="#efece2"/>${bars}`;move()}
+function move(){const max=document.documentElement.scrollHeight-innerHeight,p=max>0?scrollY/max:0,y=innerHeight*(.3+.36*p),Y=scrollY+y,x=cx(Y)-rw*.235,t=Math.atan2(cx(Y+30)-cx(Y-30),60);car.style.transform=`translate(${x}px,${y}px) translate(-50%,-50%) rotate(${-t}rad)`}
+addEventListener('scroll',()=>requestAnimationFrame(move),{passive:true});const ro=new ResizeObserver(draw);ro.observe(main);draw()}</script></body></html>
