@@ -6,7 +6,6 @@ SHAPE is wide or tall. WHAT is one of:
     base         the warehouse with every lamp off
     lights       one picture per group of lamps, each showing only the light from that group
     all          everything on, as a check on how the groups add up
-    ticks        a mask showing only the painted checks
     0,1,2        just those groups
     blend        no picture: saves OUT_DIR/warehouse.blend with everything on, to open in Blender
 
@@ -227,28 +226,6 @@ def beam_mesh(mats):
     return finish(p, mats)
 
 
-def sign_mesh(mats):
-    """A small aisle marker on two short posts."""
-    p = Part("sign")
-    p.box(-0.36, 0.36, -0.02, 0.02, 0.3, 0.82, "board", bevel=0.004)
-    for x in (-0.26, 0.26):
-        p.box(x - 0.015, x + 0.015, -0.012, 0.03, 0, 0.7, "steel")
-    return finish(p, mats)
-
-
-def tick_mesh(mats):
-    """The check painted on a sign: a flat shape with square ends, like a stencil."""
-    p = Part("tick")
-    a, b, c, w = Vector((-0.165, 0.575)), Vector((-0.05, 0.46)), Vector((0.165, 0.68)), 0.036
-    d1, d2 = (b - a).normalized(), (c - b).normalized()
-    n1, n2 = Vector((-d1.y, d1.x)), Vector((-d2.y, d2.x))
-    m = (n1 + n2).normalized()
-    m = m / m.dot(n1)
-    pts = [a - n1 * w, b - m * w, c - n2 * w, c + n2 * w, b + m * w, a + n1 * w]
-    p.bm.faces.new([p.bm.verts.new((v.x, -0.0215, v.y)) for v in pts]).material_index = p.slot("paint")
-    return finish(p, mats)
-
-
 def lamp_mesh(mats, on):
     """A long factory lamp, open underneath."""
     p = Part("lamp_on" if on else "lamp")
@@ -334,8 +311,6 @@ def build():
         "wall": shader("wall", (0.24, 0.26, 0.28), 0.7),
         "roof": shader("roof", (0.3, 0.31, 0.33), 0.55, metal=0.2),
         "sky": shader("sky", (0, 0, 0), 1, emit=((0.62, 0.8, 1.0), 0.55)),
-        "board": shader("board", (0.035, 0.038, 0.042), 0.55),
-        "paint": shader("paint", (0.86, 0.85, 0.8), 0.6, emit=((1, 0.97, 0.9), 0.22)),
         "housing": shader("housing", (0.35, 0.36, 0.37), 0.5),
         "glass": shader("glass", (0.3, 0.31, 0.32), 0.4),
         "glow": shader("glow", (0, 0, 0), 1, emit=((1.0, 0.9, 0.76), 5)),
@@ -343,7 +318,7 @@ def build():
     tires = [tire_mesh(M, False), tire_mesh(M, True)]
     pallet, upright, beam = pallet_mesh(M), upright_mesh(M), beam_mesh(M)
     bays = [bay_collection(n, tires, pallet, beam) for n in range(14)]
-    sign, lamp = sign_mesh(M), lamp_mesh(M, False)
+    lamp = lamp_mesh(M, False)
     scene = bpy.context.scene
 
     for side in (-1, 1):
@@ -360,8 +335,6 @@ def build():
                     ob.instance_type, ob.instance_collection = "COLLECTION", rng.choice(bays)
                     ob.matrix_world = Matrix.Translation((x, (i + 0.5) * BAY_W, 0)) @ Matrix.Rotation(turn, 4, "Z")
                     scene.collection.objects.link(ob)
-                    if not back and has_sign(i):
-                        put(sign, x - side * 0.3, (i + 0.5) * BAY_W, TOP + 0.02)
     # Something going on in the side aisles
     for side, aisle, y in ((-1, 1, 9), (1, 1, 15), (1, 2, 24), (-1, 2, 31), (-1, 1, 38), (1, 1, 47)):
         x = side * (AISLE / 2 + aisle * BLOCK_W + (aisle - 0.5) * SIDE_AISLE)
@@ -404,11 +377,6 @@ def build():
     return M, lamp
 
 
-def has_sign(bay):
-    """Every second bay, so the signs don't hide each other from this low down."""
-    return bay >= 1 and bay % 2 == 1
-
-
 def aisle_x(a):
     """Center of an aisle: 0 is the main one, then 1, 2, 3 outward to either side."""
     if a == 0:
@@ -418,10 +386,10 @@ def aisle_x(a):
 
 
 def set_lamps(M, lamp, on):
-    """Place every lamp, with the groups listed in `on` lit and their signs checked."""
+    """Place every lamp, with the groups listed in `on` lit."""
     for ob in [o for o in bpy.data.objects if o.get("lamp")]:
         bpy.data.objects.remove(ob)
-    lit_mesh, tick = lamp_mesh(M, True), tick_mesh(M)
+    lit_mesh = lamp_mesh(M, True)
     lights = {}
     for a in range(-BLOCKS, BLOCKS + 1):
         for i in range(FIRST_BAY, BAYS):
@@ -443,13 +411,6 @@ def set_lamps(M, lamp, on):
             lo.visible_camera = False
             lo["lamp"] = True
             bpy.context.scene.collection.objects.link(lo)
-            # Signs belong to the aisle their rack faces
-            for side in ((-1, 1) if a == 0 else ((1,) if a > 0 else (-1,))):
-                block = abs(a)
-                if not has_sign(i) or block >= BLOCKS:
-                    continue
-                sx = side * (AISLE / 2 + block * (BLOCK_W + SIDE_AISLE) + DEPTH / 2 - 0.3)
-                put(tick, sx, y, TOP + 0.02)["lamp"] = True
 
 
 def camera():
@@ -517,16 +478,6 @@ elif WHAT == "all":
     set_lamps(materials, lamp_off, range(len(GROUPS)))
     haze(materials.values(), HAZE, 0.2)
     render("all", SCALE)
-elif WHAT == "ticks":
-    set_lamps(materials, lamp_off, range(len(GROUPS)))
-    for ob in [o for o in bpy.data.objects if o.type == "LIGHT"]:
-        bpy.data.objects.remove(ob)
-    for name, value in (("sky", 0), ("glow", 0), ("paint", 1)):
-        shade = next(n for n in materials[name].node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-        shade.inputs["Emission Strength"].default_value = value
-        shade.inputs["Emission Color"].default_value = (1, 1, 1, 1)
-    haze(materials.values(), HAZE, 0)
-    render("ticks", SCALE)
 elif WHAT == "blend":
     set_lamps(materials, lamp_off, range(len(GROUPS)))
     haze(materials.values(), HAZE, 0.2)

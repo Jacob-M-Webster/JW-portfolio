@@ -1,5 +1,4 @@
-// The Michelin scene. The lamps in a dark tire warehouse come on bay by bay as each one is
-// checked. Then a giant tire rolls across the screen and uncovers the page behind it.
+// The Michelin scene. The lamps in a dark tire warehouse come on bay by bay. Then a giant tire rolls across the screen and uncovers the page behind it.
 //
 // The warehouse is a Blender render (see blender/render_warehouse.py). The light from each group
 // of lamps is rendered separately, so the page can switch any of them on. The giant tire is live 3D.
@@ -27,10 +26,9 @@ const clamp = (v: number) => Math.min(1, Math.max(0, v))
 const smooth = (v: number) => { v = clamp(v); return v * v * (3 - 2 * v) }
 
 export interface Warehouse {
-  /** every lamp off, every lamp on, where the painted checks are, and the sheet showing the light from each group */
+  /** every lamp off, every lamp on, and the sheet showing the light from each group */
   dark: string
   full: string
-  ticks: string
   lights: string
 }
 export interface MichelinFiles {
@@ -61,7 +59,6 @@ export async function createMichelin(canvas: HTMLCanvasElement, files: MichelinF
   const uniforms = {
     dark: { value: null as THREE.Texture | null },
     full: { value: null as THREE.Texture | null },
-    ticks: { value: null as THREE.Texture | null },
     lights: { value: null as THREE.Texture | null },
     columns: { value: 4 },
     cover: { value: new THREE.Vector2(1, 1) },
@@ -79,7 +76,7 @@ export async function createMichelin(canvas: HTMLCanvasElement, files: MichelinF
     vertexShader: 'varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: `
       varying vec2 at;
-      uniform sampler2D dark, full, ticks, lights;
+      uniform sampler2D dark, full, lights;
       uniform vec2 cover;
       uniform float columns, zoom, end, front;
       uniform float on[${ON.length}];
@@ -103,15 +100,12 @@ export async function createMichelin(canvas: HTMLCanvasElement, files: MichelinF
         // The light sheets are small, so they only say what share of the light is on.
         // The sharp detail comes from the full picture.
         vec3 share = clamp(lit / total, 0.0, 1.0);
-        // A sign stays blank until its own lamp is on, whatever light spills over from the others
-        float own = smoothstep(0.35, 0.8, share.g);
-        vec3 gain = share * mix(1.0, mix(0.17, 1.0, own), texture2D(ticks, p).g);
         // The dark picture is stored brighter than it was rendered. That suits the start, where
         // the shelves should just be visible, and fades back to the real level as lamps come on.
         vec3 real = off / ${LIFT};
         // Hold the skylights down to dusk, so the eye goes to the lamps
         vec3 dusk = off / (1.0 + off * vec3(4.6, 3.6, 2.8));
-        vec3 color = mix(dusk, real, share.g) + max(all - real, 0.0) * gain;
+        vec3 color = mix(dusk, real, share.g) + max(all - real, 0.0) * share;
         // Shade ahead of the tire
         color *= mix(0.25, 1.0, smoothstep(0.0, 0.22, at.x - front));
         // Film-like response, so bright lamps roll off softly
@@ -127,12 +121,11 @@ export async function createMichelin(canvas: HTMLCanvasElement, files: MichelinF
   async function choose(next: keyof typeof SHAPES) {
     if (shape === next) return
     shape = next
-    if (!loaded.has(next)) loaded.set(next, Promise.all([files[next].dark, files[next].full, files[next].ticks, files[next].lights].map(picture)))
-    const [dark, full, ticks, lights] = await loaded.get(next)!
+    if (!loaded.has(next)) loaded.set(next, Promise.all([files[next].dark, files[next].full, files[next].lights].map(picture)))
+    const [dark, full, lights] = await loaded.get(next)!
     if (shape !== next) return // the window changed shape again while loading
     uniforms.dark.value = dark
     uniforms.full.value = full
-    uniforms.ticks.value = ticks
     uniforms.lights.value = lights
     uniforms.columns.value = SHAPES[next].columns
     uniforms.end.value = SHAPES[next].end

@@ -45,7 +45,6 @@ and `0.45` in place of `0.375`:
     blender -b -P blender/render_warehouse.py -- renders wide base 0.75 64
     blender -b -P blender/render_warehouse.py -- renders wide lights 0.375 64
     blender -b -P blender/render_warehouse.py -- renders wide all 0.75 64
-    blender -b -P blender/render_warehouse.py -- renders wide ticks 0.75 16
     python blender/pack_warehouse.py renders
 
 To look around the warehouse in Blender, use `blend` in place of `base`. It saves `renders/warehouse.blend`.

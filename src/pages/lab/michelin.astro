@@ -95,11 +95,9 @@ import photo from '../../assets/michelin.jpg'
   import treadUrl from '../../scripts/scene/michelin.glb?url'
   import wideDark from '../../scripts/scene/warehouse/wide_dark.webp?url'
   import wideFull from '../../scripts/scene/warehouse/wide_full.webp?url'
-  import wideTicks from '../../scripts/scene/warehouse/wide_ticks.webp?url'
   import wideLights from '../../scripts/scene/warehouse/wide_lights.webp?url'
   import tallDark from '../../scripts/scene/warehouse/tall_dark.webp?url'
   import tallFull from '../../scripts/scene/warehouse/tall_full.webp?url'
-  import tallTicks from '../../scripts/scene/warehouse/tall_ticks.webp?url'
   import tallLights from '../../scripts/scene/warehouse/tall_lights.webp?url'
   import { createPlayer } from '../../scripts/player.ts'
 
@@ -109,8 +107,8 @@ import photo from '../../assets/michelin.jpg'
 
   const files = {
     tread: treadUrl,
-    wide: { dark: wideDark, full: wideFull, ticks: wideTicks, lights: wideLights },
-    tall: { dark: tallDark, full: tallFull, ticks: tallTicks, lights: tallLights },
+    wide: { dark: wideDark, full: wideFull, lights: wideLights },
+    tall: { dark: tallDark, full: tallFull, lights: tallLights },
   }
 
   async function start() {

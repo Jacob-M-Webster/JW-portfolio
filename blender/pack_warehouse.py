@@ -2,8 +2,8 @@
 
     python blender/pack_warehouse.py RENDER_DIR
 
-For each shape, wide and tall: the warehouse with every lamp off, with every lamp on, where the painted
-checks are, and one sheet holding the light from each group of lamps, left to right then down.
+For each shape, wide and tall: the warehouse with every lamp off, with every lamp on, and one sheet
+holding the light from each group of lamps, left to right then down.
 """
 import glob
 import os
@@ -38,7 +38,6 @@ for shape, columns in COLUMNS.items():
         continue
     save(brighter(Image.open(source("base")).convert("RGB"), LIFT), "dark", 90)
     save(Image.open(source("all")).convert("RGB"), "full", 82)
-    save(Image.open(source("ticks")).convert("L").convert("RGB"), "ticks", 60)
     lights = [Image.open(f).convert("RGB") for f in sorted(glob.glob(source("light_*")))]
     # These only say where light falls, so small is plenty
     w, h = lights[0].size
