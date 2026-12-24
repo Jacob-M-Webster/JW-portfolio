@@ -471,6 +471,10 @@ def main():
             here = place + spin @ Vector(off) if who == "spot" else fly + Vector(off)
             ob.matrix_world = Matrix.Translation(here) @ (aim - here).to_track_quat("-Z", "Y").to_matrix().to_4x4()
             key(ob)
+        # Spot changes places during the close-up, so its light has to come up slowly, not snap on
+        glow = studio[0][0].data
+        glow.energy = 88 * (1 if t < SWAP - 0.5 / FPS else smooth((t - 9.4) / 1.6))
+        glow.keyframe_insert("energy", frame=f)
         sheet.matrix_world = Matrix.Translation(fly + Vector((0, 0.02, -0.1)))
         key(sheet)
         power.inputs[1].default_value = 0.02 * smooth((t - SCAN[0] + 0.25) / 0.3) * (1 - smooth((t - 9.4) / 0.9))
