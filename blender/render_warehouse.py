@@ -33,7 +33,7 @@ SHAPE = args[1] if len(args) > 1 else "wide"
 WHAT = args[2] if len(args) > 2 else "base"
 SCALE = float(args[3]) if len(args) > 3 else 1.0
 SAMPLES = int(args[4]) if len(args) > 4 else 192
-HEIGHT = float(args[5]) if len(args) > 5 else 11.2
+HEIGHT = float(args[5]) if len(args) > 5 else 7.5   # level with the top shelf
 
 FIRST_BAY, BAYS = -3, 45                      # a few bays sit beside and behind the camera
 BAY_W, DEPTH = 2.75, 1.05
@@ -47,8 +47,8 @@ BLOCK_W = 2 * DEPTH + BACK_GAP
 rng = random.Random(5)
 
 # Lamps come on in these groups: (main aisle?, first bay, last bay), nearest first
-GROUPS = [(True, 0, 1), (True, 2, 2), (True, 3, 3), (True, 4, 4), (True, 5, 5), (True, 6, 6), (True, 7, 7),
-          (True, 8, 10), (True, 11, 15), (True, 16, 23), (True, 24, 44),
+GROUPS = [(True, 0, 1), (True, 2, 3), (True, 4, 5), (True, 6, 7), (True, 8, 9), (True, 10, 11), (True, 12, 15),
+          (True, 16, 19), (True, 20, 25), (True, 26, 33), (True, 34, 44),
           (False, 0, 2), (False, 3, 6), (False, 7, 12), (False, 13, 22), (False, 23, 44)]
 
 
@@ -360,7 +360,7 @@ def build():
                     ob.instance_type, ob.instance_collection = "COLLECTION", rng.choice(bays)
                     ob.matrix_world = Matrix.Translation((x, (i + 0.5) * BAY_W, 0)) @ Matrix.Rotation(turn, 4, "Z")
                     scene.collection.objects.link(ob)
-                    if not back and i >= 1:
+                    if not back and has_sign(i):
                         put(sign, x - side * 0.3, (i + 0.5) * BAY_W, TOP + 0.02)
     # Something going on in the side aisles
     for side, aisle, y in ((-1, 1, 9), (1, 1, 15), (1, 2, 24), (-1, 2, 31), (-1, 1, 38), (1, 1, 47)):
@@ -397,9 +397,16 @@ def build():
         p.box(-half, half, y - 0.09, y + 0.09, ROOF - 0.55, ROOF, "roof", bevel=0.01)
         for a in range(-BLOCKS, BLOCKS):
             x = (aisle_x(a) + aisle_x(a + 1)) / 2
-            p.box(x - 0.6, x + 0.6, y + 1.6, y + 6.6, ROOF - 0.03, ROOF - 0.01, "sky")
+            p.box(x - 0.6, x + 0.6, y + 1.6, y + 6.6, ROOF - 0.03, ROOF - 0.02, "sky")
+            # Cap the back, or light leaks onto the roof ribs
+            p.box(x - 0.66, x + 0.66, y + 1.54, y + 6.66, ROOF - 0.018, ROOF - 0.004, "roof")
     put(finish(p, M))
     return M, lamp
+
+
+def has_sign(bay):
+    """Every second bay, so the signs don't hide each other from this low down."""
+    return bay >= 1 and bay % 2 == 1
 
 
 def aisle_x(a):
@@ -439,7 +446,7 @@ def set_lamps(M, lamp, on):
             # Signs belong to the aisle their rack faces
             for side in ((-1, 1) if a == 0 else ((1,) if a > 0 else (-1,))):
                 block = abs(a)
-                if i < 1 or block >= BLOCKS:
+                if not has_sign(i) or block >= BLOCKS:
                     continue
                 sx = side * (AISLE / 2 + block * (BLOCK_W + SIDE_AISLE) + DEPTH / 2 - 0.3)
                 put(tick, sx, y, TOP + 0.02)["lamp"] = True

@@ -39,8 +39,8 @@ export interface MichelinFiles {
   tall: Warehouse
 }
 
-/** How each shape's picture is laid out: proportions, and columns in its sheet of lights */
-const SHAPES = { wide: { aspect: 16 / 9, columns: 4 }, tall: { aspect: 9 / 16, columns: 8 } }
+/** Each shape's proportions, columns in its sheet of lights, and how high up the aisle's far end is */
+const SHAPES = { wide: { aspect: 16 / 9, columns: 4, end: 0.637 }, tall: { aspect: 9 / 16, columns: 8, end: 0.549 } }
 
 /** `uncover` is told how much of the page is showing, 0 to 1 from the left. */
 export async function createMichelin(canvas: HTMLCanvasElement, files: MichelinFiles, uncover: (amount: number) => void) {
@@ -66,6 +66,7 @@ export async function createMichelin(canvas: HTMLCanvasElement, files: MichelinF
     columns: { value: 4 },
     cover: { value: new THREE.Vector2(1, 1) },
     zoom: { value: 1 },
+    end: { value: 0.6 },
     front: { value: -1 },
     on: { value: ON.map(() => 0) },
   }
@@ -80,14 +81,14 @@ export async function createMichelin(canvas: HTMLCanvasElement, files: MichelinF
       varying vec2 at;
       uniform sampler2D dark, full, ticks, lights;
       uniform vec2 cover;
-      uniform float columns, zoom, front;
+      uniform float columns, zoom, end, front;
       uniform float on[${ON.length}];
       void main() {
         // Fill the screen, creeping toward the far end of the aisle.
         // On short, wide windows, lose floor rather than ceiling.
-        vec2 end = vec2(0.5, 0.8);
-        vec2 p = vec2((at.x - 0.5) * cover.x + 0.5, at.y * cover.y + (1.0 - cover.y) * 0.7);
-        p = (p - end) / zoom + end;
+        vec2 goal = vec2(0.5, end);
+        vec2 p = vec2((at.x - 0.5) * cover.x + 0.5, at.y * cover.y + (1.0 - cover.y) * 0.6);
+        p = (p - goal) / zoom + goal;
         vec3 off = texture2D(dark, p).rgb;
         vec3 all = texture2D(full, p).rgb;
         float rows = ${ON.length}.0 / columns;
@@ -108,7 +109,9 @@ export async function createMichelin(canvas: HTMLCanvasElement, files: MichelinF
         // The dark picture is stored brighter than it was rendered. That suits the start, where
         // the shelves should just be visible, and fades back to the real level as lamps come on.
         vec3 real = off / ${LIFT};
-        vec3 color = mix(off, real, share.g) + max(all - real, 0.0) * gain;
+        // Hold the skylights down to dusk, so the eye goes to the lamps
+        vec3 dusk = off / (1.0 + off * vec3(4.6, 3.6, 2.8));
+        vec3 color = mix(dusk, real, share.g) + max(all - real, 0.0) * gain;
         // Shade ahead of the tire
         color *= mix(0.25, 1.0, smoothstep(0.0, 0.22, at.x - front));
         // Film-like response, so bright lamps roll off softly
@@ -132,6 +135,7 @@ export async function createMichelin(canvas: HTMLCanvasElement, files: MichelinF
     uniforms.ticks.value = ticks
     uniforms.lights.value = lights
     uniforms.columns.value = SHAPES[next].columns
+    uniforms.end.value = SHAPES[next].end
     frame()
   }
 

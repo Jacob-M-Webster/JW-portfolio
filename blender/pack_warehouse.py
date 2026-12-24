@@ -40,8 +40,10 @@ for shape, columns in COLUMNS.items():
     save(Image.open(source("all")).convert("RGB"), "full", 82)
     save(Image.open(source("ticks")).convert("L").convert("RGB"), "ticks", 60)
     lights = [Image.open(f).convert("RGB") for f in sorted(glob.glob(source("light_*")))]
-    # These only say where light falls, so half size is plenty
-    w, h = (v // 2 for v in lights[0].size)
+    # These only say where light falls, so small is plenty
+    w, h = lights[0].size
+    shrink = max(1, round(max(w, h) / 480))
+    w, h = w // shrink, h // shrink
     sheet = Image.new("RGB", (w * columns, h * (len(lights) // columns)))
     for i, im in enumerate(lights):
         sheet.paste(im.resize((w, h), Image.LANCZOS), (i % columns * w, i // columns * h))
